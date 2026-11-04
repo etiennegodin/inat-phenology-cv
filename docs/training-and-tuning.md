@@ -6,11 +6,12 @@ Training is a repeatable experiment loop: compose a run from config, train and e
 
 ```bash
 torch_pipe command=train
-torch_pipe command=tune tune.search_space=coarse
-torch_pipe command=val val.model_name=cv_inat val.model_version=1
-torch_pipe command=status
-
 torch_pipe -m command=train architecture=mil_pooling,cross_attention   # multi-run comparison
+
+torch_pipe command=tune
+torch_pipe command=tune tune.search_space=coarse
+torch_pipe command=tune tune.resume=True resume_name=mlflow_experiment_name
+
 torch_pipe experiment=unfreeze                                         # named preset
 ```
 
@@ -76,6 +77,16 @@ One thing I found while testing is that the subsample isn't a faithful, cheap pr
 Runs are logged as a parent MLflow run per study with a child run per trial.
 Each trial uses `seed + trial number`; the full-data retraining of the best
 trial reuses that trial's derived seed.
+
+Resuming a study uses the parent run's logged `configs.json` and
+`tune_params.json` as the source of truth; the other Hydra settings supplied on
+the resume command are ignored. This restores the original backbone,
+architecture, initial unfreezing, training/data configuration, search space,
+sampler, and trial budget. The saved experiment signature and current
+search-space definition are validated before adding trials. Trial suggestions
+remain per-trial Optuna values. Each resume adds up to the original `n_trials`
+budget again. The `resume_name` must uniquely identify a parent run across
+MLflow experiments.
 
 ## Label quality (Cleanlab)
 
