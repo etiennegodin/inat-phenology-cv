@@ -45,6 +45,35 @@ def get_df_from_table(db_path: str, table_name: str) -> pd.DataFrame:
     return df
 
 
+def read_parquet(file_path):
+    """
+    Read a Parquet file and return a pandas DataFrame.
+
+    Args:
+        file_path (str or Path): Path to the Parquet file.
+
+    Returns:
+        pd.DataFrame: The data from the Parquet file.
+
+    Raises:
+        FileNotFoundError: If the file does not exist.
+        ValueError: If the file is not a valid Parquet file.
+    """
+    file_path = Path(file_path)
+
+    if not file_path.exists():
+        raise FileNotFoundError(f"File not found: {file_path}")
+
+    if file_path.suffix != ".parquet":
+        raise ValueError(f"Expected a .parquet file, got {file_path.suffix}")
+
+    try:
+        df = pd.read_parquet(file_path)
+        return df
+    except Exception as e:
+        raise ValueError(f"Error reading Parquet file: {e}")
+
+
 def log_model_evaluation(
     eval_db_path: str | Path,
     model_name: str,

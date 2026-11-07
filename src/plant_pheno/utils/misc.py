@@ -11,7 +11,7 @@ import pandas as pd
 from torch import Tensor, cuda, device, nn
 
 if TYPE_CHECKING:
-    from ..train.dataset import DatasetParams, PhenologyDataset
+    from ..train.dataset import CacheDataset, DatasetParams, PhenologyDataset
 
 
 import logging
@@ -114,7 +114,7 @@ def unfreeze(block: nn.Module):
 
 
 def get_pos_weights(
-    train: PhenologyDataset, params: DatasetParams, device: device
+    train: PhenologyDataset | CacheDataset, params: DatasetParams, device: device
 ) -> Tensor:
     df = train.df
     total = np.array([df.shape[0], df.shape[0], df.shape[0]])

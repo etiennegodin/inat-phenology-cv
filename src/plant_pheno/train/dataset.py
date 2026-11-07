@@ -14,7 +14,7 @@ from torch.utils.data import Dataset
 from tqdm import tqdm
 
 from ..config import DatasetParams, HardwareProfile
-from ..data import get_df_from_table
+from ..data import read_parquet
 from ..utils import df_img_to_path
 
 if TYPE_CHECKING:
@@ -152,12 +152,21 @@ class CacheDatasetdPhenologyDataset(PhenologyDataset):
 
 
 def _prepare_build_dataset(
-    configs: Config, seed: int = 42, cache_images: bool = True
+    configs: Config, set_name: str, cache_images: bool = True
 ) -> tuple[pd.DataFrame, CacheDataset]:
     """Reusable function to prepare dataframe and cache dataset
     for further datasets creation"""
 
-    df = get_samples(configs.paths_params, configs.dataset_params)
+    path_params = configs.paths_params
+    dataset_params = configs.dataset_params
+
+    df = read_parquet(f"{path_params.data_root}/{set_name}")
+    df = df_img_to_path(
+        df,
+        img_dir=path_params.image_dir,
+        id_column=dataset_params.idx_col,
+        photo_id_column=dataset_params.photo_idx_col,
+    )
 
     if cache_images:
         mean_image_ratio = get_mean_img_ratio(df)
@@ -178,16 +187,6 @@ def _prepare_build_dataset(
         .sort_values(by=configs.dataset_params.idx_col)
         .reset_index(drop=True)
     )
-
-    # Reduce dataset size if testing
-    if configs.test:
-        df = reduce_dataset(
-            df,
-            fraction=configs.test_frac,
-            params=configs.dataset_params,
-            seed=seed,
-        )
-
     return df, cache
 
 
@@ -224,50 +223,6 @@ def resolve_cache_decision(
     return CacheDataset(True)
 
 
-def split_dataset(
-    df: pd.DataFrame, params: DatasetParams, seed: int = 42
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-
-    # Collapse to one observation per row and sort deterministically
-    obs_df = (
-        df.drop_duplicates(subset=[params.idx_col])
-        .sort_values(by=params.idx_col)
-        .reset_index(drop=True)
-    )
-    train_idx = obs_df.sample(frac=params.train_frac, random_state=seed)
-    val_idx = obs_df.drop(train_idx.index).sample(
-        frac=params.val_frac / (1 - params.train_frac), random_state=seed
-    )
-    test_idx = obs_df.drop(train_idx.index).drop(val_idx.index)
-
-    train_df = (
-        df[df[params.idx_col].isin(train_idx[params.idx_col])]
-        .sort_values(by=params.idx_col)
-        .reset_index(drop=True)
-    )
-    val_df = (
-        df[df[params.idx_col].isin(val_idx[params.idx_col])]
-        .sort_values(by=params.idx_col)
-        .reset_index(drop=True)
-    )
-    test_df = (
-        df[df[params.idx_col].isin(test_idx[params.idx_col])]
-        .sort_values(by=params.idx_col)
-        .reset_index(drop=True)
-    )
-    return (train_df, val_df, test_df)
-
-
-def get_samples(paths, params: DatasetParams) -> pd.DataFrame:
-    df = get_df_from_table(paths.db_path, params.source_table)
-    return df_img_to_path(
-        df,
-        img_dir=paths.image_dir,
-        id_column=params.idx_col,
-        photo_id_column=params.photo_idx_col,
-    )
-
-
 def reduce_dataset(
     df: pd.DataFrame, fraction: float, params: DatasetParams, seed: int = 42
 ) -> pd.DataFrame:
@@ -285,7 +240,21 @@ def build_full_dataset(
 ):
     """Build a streaming dataset for embedding-cache generation."""
 
-    df, _ = _prepare_build_dataset(configs, seed, cache_images=False)
+    train_df, _ = _prepare_build_dataset(configs, configs.dataset_params.train_split)
+
+    if getattr(configs, "test", False):
+        train_df = reduce_dataset(
+            train_df,
+            fraction=configs.test_frac,
+            params=configs.dataset_params,
+            seed=seed,
+        )
+
+    val_df, _ = _prepare_build_dataset(configs, configs.dataset_params.val_split)
+    test_df, _ = _prepare_build_dataset(configs, configs.dataset_params.test_split)
+
+    df = pd.concat([train_df, val_df, test_df], ignore_index=True)
+
     train_transform, _ = transforms
 
     full_set = UncachedPhenologyDataset(df, train_transform, configs.dataset_params)
@@ -297,22 +266,36 @@ def build_datasets(
     configs: Config, transforms: tuple[Compose, Compose], seed: int = 42
 ) -> tuple[PhenologyDataset, PhenologyDataset, PhenologyDataset]:
 
-    df, cache = _prepare_build_dataset(configs, seed)
+    train_df, cache_train = _prepare_build_dataset(
+        configs, configs.dataset_params.train_split
+    )
+    val_df, cache_val = _prepare_build_dataset(
+        configs, configs.dataset_params.val_split
+    )
+    test_df, cache_test = _prepare_build_dataset(
+        configs, configs.dataset_params.test_split
+    )
 
-    # Create splits
-    train_df, val_df, test_df = split_dataset(df, configs.dataset_params, seed=seed)
+    # Reduce dataset size if testing
+    if getattr(configs, "test", False):
+        train_df = reduce_dataset(
+            train_df,
+            fraction=configs.test_frac,
+            params=configs.dataset_params,
+            seed=seed,
+        )
 
     # Get backbone specific transforms
     train_transform, val_transform = transforms
 
     train_set = PhenologyDataset.from_profile(
-        cache, train_df, train_transform, configs.dataset_params
+        cache_train, train_df, train_transform, configs.dataset_params
     )
     val_set = PhenologyDataset.from_profile(
-        cache, val_df, val_transform, configs.dataset_params
+        cache_val, val_df, val_transform, configs.dataset_params
     )
     test_set = PhenologyDataset.from_profile(
-        cache, test_df, val_transform, configs.dataset_params
+        cache_test, test_df, val_transform, configs.dataset_params
     )
 
     logger.debug(f"Dataset type : {type(train_set)}")
@@ -436,16 +419,28 @@ class CachedEmbeddingDataset(Dataset):
 
 
 def build_cached_datasets(
-    configs: Config,
-    cache_dir: Path,
-    seed: int = 42,
+    configs: Config, cache_dir: Path, seed: int = 42
 ) -> tuple[CachedEmbeddingDataset, CachedEmbeddingDataset, CachedEmbeddingDataset]:
-    df, _ = _prepare_build_dataset(configs, seed)
-    train_df, val_df, test_df = split_dataset(df, configs.dataset_params, seed=seed)
+
+    train_df, _ = _prepare_build_dataset(configs, configs.dataset_params.train_split)
+    val_df, _ = _prepare_build_dataset(configs, configs.dataset_params.val_split)
+    test_df, _ = _prepare_build_dataset(configs, configs.dataset_params.test_split)
+
+    # Reduce dataset size if testing
+    if getattr(configs, "test", False):
+        train_df = reduce_dataset(
+            train_df,
+            fraction=configs.test_frac,
+            params=configs.dataset_params,
+            seed=seed,
+        )
+
+    df = pd.concat([train_df, val_df, test_df], ignore_index=True)
 
     cache_to_layer = configs.dataset_params.cache.cache_to_layer
     expected_cache_format = "tokens_v1" if cache_to_layer > 0 else None
     expected_cache_to_layer = cache_to_layer if cache_to_layer > 0 else None
+
     full_set = CachedEmbeddingDataset(
         cache_dir,
         df,

@@ -58,9 +58,6 @@ def test_cached_embedding_dataset_and_collate():
         dataset_params = DatasetParams(
             idx_col="observation_id",
             label_col="label",
-            train_frac=0.8,
-            val_frac=0.1,
-            test_frac=0.1,
         )
 
         dataset = CachedEmbeddingDataset(
@@ -270,9 +267,6 @@ def test_cached_dataset_raises_on_nonexistent_or_empty_dir():
     dataset_params = DatasetParams(
         idx_col="observation_id",
         label_col="label",
-        train_frac=0.8,
-        val_frac=0.1,
-        test_frac=0.1,
     )
 
     # 1. Non-existent directory
@@ -307,9 +301,6 @@ def test_cached_dataset_rejects_legacy_partial_cache_format(tmp_path):
     params = DatasetParams(
         idx_col="observation_id",
         label_col="label",
-        train_frac=0.8,
-        val_frac=0.1,
-        test_frac=0.1,
     )
 
     with pytest.raises(ValueError, match="expected 'tokens_v1'.*force_recache"):
@@ -336,9 +327,6 @@ def test_cached_dataset_rejects_partial_cache_with_wrong_depth(tmp_path):
     params = DatasetParams(
         idx_col="observation_id",
         label_col="label",
-        train_frac=0.8,
-        val_frac=0.1,
-        test_frac=0.1,
     )
 
     with pytest.raises(ValueError, match="expected 1.*force_recache"):
@@ -423,25 +411,31 @@ def test_cache_command_writes_intermediate_token_payload(tmp_path, monkeypatch):
 
 
 def test_cached_splits_load_embeddings_once_and_share_storage(tmp_path, monkeypatch):
-    observation_ids = list(range(10))
+    split_ids = {
+        "train.parquet": [0, 1, 2, 3, 4],
+        "val.parquet": [5, 6, 7],
+        "test.parquet": [8, 9],
+    }
     dataset_params = DatasetParams(
         idx_col="observation_id",
         label_col="label",
-        train_frac=0.6,
-        val_frac=0.2,
-        test_frac=0.2,
     )
-    df = pd.DataFrame(
-        {
-            "observation_id": observation_ids,
-            "label": [[1, 0, 0]] * len(observation_ids),
-            "path": [["image.jpg"]] * len(observation_ids),
-        }
-    )
+    split_dfs = {
+        split_name: pd.DataFrame(
+            {
+                "observation_id": ids,
+                "label": [[obs_id % 2, 0, 0] for obs_id in ids],
+                "path": [[f"{obs_id}.jpg"] for obs_id in ids],
+            }
+        )
+        for split_name, ids in split_ids.items()
+    }
+    observation_ids = [obs_id for ids in split_ids.values() for obs_id in ids]
+    bag_sizes = [obs_id % 3 + 1 for obs_id in observation_ids]
     torch.save(
         {
-            "embeddings": torch.randn(len(observation_ids), 2, 4, dtype=torch.bfloat16),
-            "bag_sizes": [1] * len(observation_ids),
+            "embeddings": torch.randn(sum(bag_sizes), 4, dtype=torch.bfloat16),
+            "bag_sizes": bag_sizes,
             "obs_ids": observation_ids,
         },
         tmp_path / "0.pt",
@@ -450,32 +444,53 @@ def test_cached_splits_load_embeddings_once_and_share_storage(tmp_path, monkeypa
     load_calls = 0
     original_load = CachedEmbeddingDataset._load
 
-    def count_loads(self, cache_dir, obs_df, params):
+    def count_loads(self, cache_dir, obs_df, params, **kwargs):
         nonlocal load_calls
         load_calls += 1
-        return original_load(self, cache_dir, obs_df, params)
+        return original_load(self, cache_dir, obs_df, params, **kwargs)
 
     monkeypatch.setattr(CachedEmbeddingDataset, "_load", count_loads)
+
+    requested_splits = []
+
+    def prepare_split(configs, split_name):
+        requested_splits.append(split_name)
+        return split_dfs[split_name], False
+
     monkeypatch.setattr(
         dataset_module,
         "_prepare_build_dataset",
-        lambda configs, seed: (df, False),
+        prepare_split,
     )
 
     train_set, val_set, test_set = build_cached_datasets(
         SimpleNamespace(dataset_params=dataset_params), tmp_path
     )
 
+    datasets = (train_set, val_set, test_set)
     assert load_calls == 1
-    assert len(train_set) + len(val_set) + len(test_set) == len(df)
-    assert all(
-        obs.embeddings.dtype == torch.bfloat16
-        for dataset in (train_set, val_set, test_set)
-        for obs in dataset._obs
-    )
+    assert requested_splits == list(split_ids)
+    assert [len(dataset) for dataset in datasets] == [5, 3, 2]
+    for dataset, split_name in zip(datasets, split_ids):
+        expected_ids = split_ids[split_name]
+        assert [obs.obs_id for obs in dataset._obs] == expected_ids
+        assert [obs.label.tolist() for obs in dataset._obs] == [
+            [obs_id % 2, 0.0, 0.0] for obs_id in expected_ids
+        ]
+        assert [obs.embeddings.size(0) for obs in dataset._obs] == [
+            obs_id % 3 + 1 for obs_id in expected_ids
+        ]
+        assert all(obs.embeddings.dtype == torch.bfloat16 for obs in dataset._obs)
+
+    split_id_sets = [{obs.obs_id for obs in dataset._obs} for dataset in datasets]
+    assert split_id_sets[0].isdisjoint(split_id_sets[1])
+    assert split_id_sets[0].isdisjoint(split_id_sets[2])
+    assert split_id_sets[1].isdisjoint(split_id_sets[2])
+    assert set.union(*split_id_sets) == set(observation_ids)
+
     backing_storages = {
         obs.embeddings.untyped_storage().data_ptr()
-        for dataset in (train_set, val_set, test_set)
+        for dataset in datasets
         for obs in dataset._obs
     }
     assert len(backing_storages) == 1
@@ -485,9 +500,6 @@ def test_full_dataset_for_embedding_cache_streams_images(monkeypatch):
     dataset_params = DatasetParams(
         idx_col="observation_id",
         label_col="label",
-        train_frac=0.8,
-        val_frac=0.1,
-        test_frac=0.1,
     )
     df = pd.DataFrame(
         {
@@ -498,7 +510,7 @@ def test_full_dataset_for_embedding_cache_streams_images(monkeypatch):
     )
     prepare_args = {}
 
-    def prepare_dataset(configs, seed, cache_images):
+    def prepare_dataset(configs, seed, cache_images=False):
         prepare_args["cache_images"] = cache_images
         return df, False
 
@@ -518,9 +530,6 @@ def test_cached_data_pipeline_disables_workers_without_mutating_config(
     dataset_params = DatasetParams(
         idx_col="observation_id",
         label_col="label",
-        train_frac=0.8,
-        val_frac=0.1,
-        test_frac=0.1,
     )
     loader_params = DataLoadersParams(
         batch_size=256,

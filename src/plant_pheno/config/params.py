@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -348,20 +347,18 @@ class CacheParams:
 
 @dataclass
 class DatasetParams:
-    source_table: str = "cv_photos3"
+    train_split: str = "train.parquet"
+    val_split: str = "val.parquet"
+    test_split: str = "test.parquet"
     idx_col: str = "observation_id"
     photo_idx_col: str = "photo_id"
     label_col: str = "label"
-    train_frac: float = 0.8
-    val_frac: float = 0.1
-    test_frac: float = 0.1
     testing_frac: float = 1.0
     cache: CacheParams = field(default_factory=CacheParams)
 
     def __post_init__(self):
         if isinstance(self.cache, dict):
             self.cache = CacheParams(**self.cache)
-        assert math.isclose(self.train_frac + self.val_frac + self.test_frac, 1)
 
     def to_dict(self):
         return asdict(self)

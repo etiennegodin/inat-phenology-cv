@@ -21,13 +21,12 @@ defaults:
 
 # Shared dataset schema (not machine-specific)
 dataset:
-  source_table: train
+  train_split : train.parquet
+  val_split : val.parquet
+  test_split : test.parquet
   idx_col: observation_id
   photo_idx_col: photo_id
   label_col: label
-  train_frac: 0.8
-  val_frac: 0.1
-  test_frac: 0.1
   testing_frac: 1.0
   cache:
     enable: False
