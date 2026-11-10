@@ -9,13 +9,13 @@ CREATE OR REPLACE TABLE nc.occurrence AS
 WITH base AS(
     SELECT
         o.gbifID,
+        reproductiveCondition,
         license,
+        catalogNumber,
+        "references",
         recordedBy,
         o.taxonID,
-        taxonRank,
         o.scientificName,
-        identificationID,
-        occurrenceRemarks,
         endDayOfYear,
         year,
         month,
@@ -23,7 +23,13 @@ WITH base AS(
         countryCode,
         stateProvince,
         decimalLatitude,
-        decimalLongitude
+        decimalLongitude,
+        occurrenceRemarks,
+        hasCoordinate,
+        hasGeospatialIssues,
+        coordinateUncertaintyInMeters,
+        taxonRank,
+
     FROM source.main.occurrence o
     WHERE o.gbifID IN (SELECT gbifID FROM raw.with_pheno)
     AND NOT EXISTS (SELECT 1 FROM exclusions.occurence e WHERE e.gbifID = o.gbifID)

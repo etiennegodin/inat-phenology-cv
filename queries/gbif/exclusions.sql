@@ -16,7 +16,7 @@ SELECT
     concat_ws(', ',
         CASE WHEN o.hasCoordinate = 'false' THEN 'noCoordinates' END,
         CASE WHEN o.hasGeospatialIssues = 'true' THEN 'hasGeospatialIssues' END,
-        CASE WHEN o.coordinateUncertaintyInMeters::FLOAT > 50 THEN 'coordUncertainty' END,
+        CASE WHEN o.coordinateUncertaintyInMeters::FLOAT > 20 THEN 'coordUncertainty' END,
         CASE WHEN o.taxonRank NOT IN ('SPECIES','SUBSPECIES') THEN 'taxonRank' END,
         CASE WHEN p.photo_count > 10 THEN 'high_photo_count' END
     ) AS rules_failed
@@ -27,19 +27,6 @@ WHERE o.hasCoordinate = 'false'
    OR o.coordinateUncertaintyInMeters::FLOAT > 50
    OR p.photo_count > 10
    OR o.taxonRank NOT IN ('SPECIES','SUBSPECIES');
-
-
--- taxon rank not species or subspecies
--- observations less than 100
-
-CREATE OR REPLACE TABLE exclusions.taxon AS
-SELECT
-    taxonID,
-    obs_count
-FROM raw.species_list
-WHERE obs_count < 300
-;
-
 
 -- exclusion info
 CREATE OR REPLACE VIEW exclusions.occurence_summary AS
