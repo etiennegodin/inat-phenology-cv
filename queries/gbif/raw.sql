@@ -13,6 +13,7 @@ WITH quebec_species AS(
 SELECT
     taxonID,
     any_value(scientificName)                  AS scientificName,
+    any_value(taxonRank)                        AS taxonRank,
     count(DISTINCT gbifID) AS obs_count
 
 FROM source.main.occurrence

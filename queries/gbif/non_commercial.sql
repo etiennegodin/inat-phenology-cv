@@ -1,31 +1,49 @@
 -- non-commercial set
 
-ATTACH '/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/gbif_cv_pheno_nc.duckdb' AS source (READ_ONLY);
+ATTACH '/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/gbif_cv_pheno_raw.duckdb' AS source (READ_ONLY);
 
 CREATE SCHEMA IF NOT EXISTS nc;
 
 -- main table
 CREATE OR REPLACE TABLE nc.occurrence AS
-SELECT
-    gbifID,
-    license,
-    taxonID,
-    scientificName,
-    identificationID,
-    occurrenceRemarks,
-    endDayOfYear,
-    year,
-    month,
-    day,
-    countryCode,
-    stateProvince,
-    decimalLatitude,
-    decimalLongitude
+WITH base AS(
+    SELECT
+        o.gbifID,
+        license,
+        recordedBy,
+        o.taxonID,
+        taxonRank,
+        o.scientificName,
+        identificationID,
+        occurrenceRemarks,
+        endDayOfYear,
+        year,
+        month,
+        day,
+        countryCode,
+        stateProvince,
+        decimalLatitude,
+        decimalLongitude
+    FROM source.main.occurrence o
+    WHERE o.gbifID IN (SELECT gbifID FROM raw.with_pheno)
+    AND NOT EXISTS (SELECT 1 FROM exclusions.occurence e WHERE e.gbifID = o.gbifID)
+),
+species_obs AS (
 
-FROM source.main.occurrence
-WHERE gbifID IN (SELECT gbifID FROM raw.with_pheno)
-    AND taxonID IN (SELECT taxonID FROM raw.species_list)
-    AND gbifID NOT IN (SELECT gbifID FROM raw.exclusions);
+SELECT
+    taxonID,
+    count(DISTINCT gbifID) AS obs_count
+FROM base
+GROUP BY taxonID
+)
+SELECT
+    b.*
+
+FROM base b
+JOIN species_obs s
+    ON s.taxonID = b.taxonID
+WHERE s.obs_count > 300;
+
 
 -- species list
 CREATE OR REPLACE TABLE nc.species_list AS
