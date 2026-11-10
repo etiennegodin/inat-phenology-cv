@@ -30,7 +30,8 @@ WITH base AS(
         coordinateUncertaintyInMeters,
         taxonRank
     FROM source.main.occurrence o
-    WHERE o.gbifID IN (SELECT gbifID FROM raw.with_pheno)
+    WHERE o.gbifID IN (SELECT gbifID FROM raw.with_pheno) -- with annotations
+    AND o.taxonID IN (SELECT taxonID FROM raw.species_list) --from raw quebec species
     AND NOT EXISTS (SELECT 1 FROM exclusions.occurence e WHERE e.gbifID = o.gbifID)
 ),
 categories AS (
