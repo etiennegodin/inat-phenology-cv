@@ -70,3 +70,11 @@ SELECT taxonomicStatus, count(*) AS n
 FROM source.main.occurrence
 GROUP BY taxonomicStatus
 ORDER BY n DESC;
+
+
+-- taxonomicStatus info
+CREATE OR REPLACE VIEW raw.reproductiveCondition AS
+SELECT reproductiveCondition, count(*) AS n
+FROM source.main.occurrence
+GROUP BY reproductiveCondition
+ORDER BY n DESC;
