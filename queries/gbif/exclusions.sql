@@ -25,18 +25,26 @@ SELECT
     concat_ws(', ',
         CASE WHEN o.hasCoordinate = 'false' THEN 'noCoordinates' END,
         CASE WHEN o.hasGeospatialIssues = 'true' THEN 'hasGeospatialIssues' END,
-        CASE WHEN o.coordinateUncertaintyInMeters::FLOAT > 500 THEN 'coordUncertainty' END,
+        CASE WHEN o.coordinateUncertaintyInMeters::FLOAT > 5000 THEN 'coordUncertainty' END,
         CASE WHEN o.taxonRank NOT IN ('SPECIES','SUBSPECIES') THEN 'taxonRank' END,
         CASE WHEN p.photo_count > 32 THEN 'high_photo_count' END,
         CASE WHEN o.recordedBy IS NULL THEN 'no observer' END,
         CASE WHEN o.eventDate IS NULL THEN 'no event date' END,
         CASE WHEN  o.license IS NULL THEN 'no license' END
-    ) AS rules_failed
+    ) AS rules_failed,
+    o.hasCoordinate,
+    o.hasGeospatialIssues,
+    o.coordinateUncertaintyInMeters,
+    o.taxonRank,
+    p.photo_count,
+    o.recordedBy,
+    o.eventDate,
+    o.license
 FROM source.main.occurrence o
 LEFT JOIN raw.photo_per_obs p ON p.gbifID = o.gbifID
 WHERE o.hasCoordinate = 'false'
    OR o.hasGeospatialIssues = 'true'
-   OR o.coordinateUncertaintyInMeters::FLOAT > 500
+   OR o.coordinateUncertaintyInMeters::FLOAT > 5000
    OR p.photo_count > 32
    OR o.taxonRank NOT IN ('SPECIES','SUBSPECIES')
    OR o.recordedBy IS NULL

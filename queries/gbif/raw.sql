@@ -78,3 +78,17 @@ SELECT reproductiveCondition, count(*) AS n
 FROM source.main.occurrence
 GROUP BY reproductiveCondition
 ORDER BY n DESC;
+
+
+-- endDayOfYear info
+CREATE OR REPLACE VIEW raw.endDayOfYear AS
+SELECT endDayOfYear::INT, count(*) AS n
+FROM source.main.occurrence
+GROUP BY endDayOfYear
+ORDER BY endDayOfYear;
+
+
+
+-- endDayOfYear hist
+CREATE OR REPLACE TABLE raw.endDayOfYear_hist AS
+SELECT * FROM histogram(source.main.occurrence, endDayOfYear::INT, bin_count := 52, technique := 'equi-width-nice');
