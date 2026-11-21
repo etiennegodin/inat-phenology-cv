@@ -101,14 +101,23 @@ WITH
 params AS(
     SELECT
         0.05 AS rho,
-        20 AS cap
+        44 AS cap
+),
+capped AS(
+    SELECT *
+    FROM staging.candidates
+    CROSS JOIN params AS p
+
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY recordedBy
+        ORDER BY random()
+    ) <= p.cap
 ),
 counts AS(
     SELECT
         recordedBy,
         COUNT(*) AS obs_count
-    FROM staging.candidates
-    CROSS JOIN params
+    FROM capped
     GROUP BY recordedBy
     ORDER BY obs_count DESC
 ), top1p AS(
