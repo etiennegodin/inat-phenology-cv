@@ -6,12 +6,17 @@ CREATE SCHEMA IF NOT EXISTS raw;
 -- Species list in Quebec
 CREATE OR REPLACE TABLE raw.species_list AS
 WITH quebec_species AS(
-    SELECT DISTINCT taxonID,
+    SELECT DISTINCT taxonID
     FROM source.main.occurrence
     WHERE stateProvince ILIKE 'Québec'
 )
 SELECT
     taxonID,
+    any_value(speciesKey) AS speciesKey,
+    any_value(genusKey) AS genusKey,
+    any_value(familyKey) AS familyKey,
+    any_value(orderKey) AS orderKey,
+    any_value(classKey) AS classKey,
     any_value(scientificName)                  AS scientificName,
     any_value(taxonRank)                        AS taxonRank,
     count(DISTINCT gbifID) AS obs_count
