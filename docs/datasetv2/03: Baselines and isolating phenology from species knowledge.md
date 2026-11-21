@@ -23,6 +23,7 @@ How much of the model's skill is phenology read from pixels, and how much is a s
 ## Within-species evaluation
 - Restrict to species with both positives and negatives in the eval set (set a minimum support).
 - Compute AUC/PR per species and average. This rewards ranking images within a species, which the species prior can't help with.
+- This diagnostic needs its own per-species-sufficiency filter. It was formerly the global `observations per species > 300` rule in 01, and is now scoped only to the subset this test draws from, not the main pool. The exact threshold and count are not re-derived in this new scope; still open.
 
 ## Backbone contrast
 - DINOv3 not being trained with explicit species labels makes it an interesting contrast to BioCLIP, but it's suggestive, not a clean ablation: data, objective and scale all differ.
@@ -33,11 +34,12 @@ How much of the model's skill is phenology read from pixels, and how much is a s
 ## Open questions
 - Which rungs of the ladder do I report?
 - Species-level or genus-level hold-out (see 02) for the taxon exam?
-- Minimum support per species for the within-species score?
+- Minimum support per species for the within-species score? (This is the re-derived version of the old >300 rule, scoped to this test's subset only.)
 
 ## To-do / tests
 - [ ] Build rungs 1-4 (and metadata GBM) with train-only fitting and group-aware OOF.
 - [ ] Score the ladder on val, test, `test_geo`, `test_taxon`.
+- [ ] Re-derive the per-species sufficiency threshold for this test's subset; plot observations retained vs threshold (moved from 01).
 - [ ] Within-species AUC for each model and for the baselines.
 - [ ] Compare backbones against the ladder, not just each other.
 - [ ] Run DINOv3 + CLAM-MB in Tier A so the backbone contrast has a constant aggregator.
