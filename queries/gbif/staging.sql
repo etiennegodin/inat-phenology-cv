@@ -5,7 +5,58 @@ ATTACH '/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/gbif_cv_
 CREATE SCHEMA IF NOT EXISTS staging;
 
 -- main table
-CREATE OR REPLACE TABLE staging.candidates AS
+CREATE OR REPLACE TABLE staging.candidates
+(
+    gbifID BIGINT PRIMARY KEY,
+    label INT[],
+    reproductiveCondition VARCHAR,
+    license VARCHAR,
+    catalogNumber BIGINT,
+    "references" VARCHAR,
+    recordedBy VARCHAR,
+    taxonID BIGINT,
+    scientificName VARCHAR,
+    endDayOfYear INT,
+    year INT,
+    month INT,
+    day INT,
+    countryCode VARCHAR,
+    stateProvince VARCHAR,
+    decimalLatitude DOUBLE,
+    decimalLongitude DOUBLE,
+    occurrenceRemarks VARCHAR,
+    hasCoordinate BOOL,
+    hasGeospatialIssues BOOL,
+    coordinateUncertaintyInMeters BIGINT,
+    taxonRank VARCHAR,
+    geom GEOMETRY,
+    ecoregion_1 INT,
+    ecoregion_2 INT,
+    ecoregion_3 INT
+)
+
+-- main table
+INSERT INTO staging.candidates (gbifID, label,
+        reproductiveCondition,
+        license,
+        catalogNumber,
+        "references",
+        recordedBy,
+        taxonID,
+        scientificName,
+        endDayOfYear,
+        year,
+        month,
+        day,
+        countryCode,
+        stateProvince,
+        decimalLatitude,
+        decimalLongitude,
+        occurrenceRemarks,
+        hasCoordinate,
+        hasGeospatialIssues,
+        coordinateUncertaintyInMeters,
+        taxonRank)
 WITH base AS(
     SELECT
         o.gbifID,
@@ -28,7 +79,7 @@ WITH base AS(
         hasCoordinate,
         hasGeospatialIssues,
         coordinateUncertaintyInMeters,
-        taxonRank
+        taxonRank,
     FROM source.main.occurrence o
     WHERE o.gbifID IN (SELECT gbifID FROM raw.with_pheno) -- with annotations
     AND o.taxonID IN (SELECT taxonID FROM raw.species_list) --from raw quebec species
@@ -55,16 +106,13 @@ FROM data, categories
 SELECT
     b.gbifID,
     l.flags AS label,
-    b.*EXCLUDE(gbifID)
+    b.*EXCLUDE(gbifID),
+    g.geom
 
 FROM base b
 JOIN labels l
-    ON l.gbifID = b.gbifID;
-
-
---test geo
-
---test taxon
+    ON l.gbifID = b.gbifID
+ON CONFLICT (gbifID) DO NOTHING;
 
 
 -- label distribution
@@ -164,3 +212,33 @@ SELECT *
 FROM counts
 QUALIFY row_number() OVER (ORDER BY obs_count DESC)
         <= ceil(count(*) OVER () * 0.01)
+
+
+--ecoregions
+INSTALL spatial;
+LOAD spatial;
+
+-- create raw table
+CREATE TABLE raw.ecoregions AS
+SELECT *
+FROM ST_Read('/home/etienne/projects/inat-phenology-cv/data/CEC_ecoregions/terr_ecoregions_v2_level_iii_shapefile/NA_TerrEcoregions_III/data/NA_Terrestrial_Ecoregions_v2_level3.shp');
+
+
+-- compute geom from observations
+UPDATE candidates AS c
+SET geom = ST_Point(
+    TRY_CAST(c.decimalLongitude AS DOUBLE),
+    TRY_CAST(c.decimalLatitude AS DOUBLE)
+)
+WHERE c.geom IS NULL;
+
+
+-- geo query
+UPDATE candidates AS c
+SET
+    ecoregion_1 = TRY_CAST(e.LEVEL1 AS INTEGER),
+    ecoregion_2 = TRY_CAST(string_split(e.LEVEL2, '.')[2] AS INTEGER),
+    ecoregion_3 = TRY_CAST(string_split(e.LEVEL3, '.')[3] AS INTEGER)
+FROM raw.ecoregions AS e
+WHERE ST_Covers(e.geom, c.geom);
+;

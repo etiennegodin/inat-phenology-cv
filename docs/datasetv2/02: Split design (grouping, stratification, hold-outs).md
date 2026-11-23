@@ -8,7 +8,6 @@ Each split makes a claim. Decide the claims first, then the mechanics.
 | split | claim |
 |---|---|
 | random per observation | same distribution (inflated by leakage; don't use) |
-| observer-grouped | new photographers, new plants |
 | ecoregion hold-out (`test_geo`) | new places and climates |
 | species/genus hold-out (`test_taxon`) | new taxa, so phenology isn't memorized per species |
 | time hold-out (optional) | future observations |
@@ -67,7 +66,7 @@ Train only uses seen species x seen regions. Challenge sets are never used for t
 - Per-observer cap for eval sets: DEFF/capping method is the unequal-cluster-size version (see 01). The provisional cap=44 needs revisiting with real post-split numbers.
 - Policy for prolific observers who land on the eval side: force them into train, or sub-cap their observations? Unresolved.
 - 011 combination: merge into a neighbor for stratification? (handed over from 01)
-
+- leakage-quantification run as a post-hoc diagnostic to do once training is underway,- it's reporting-only, not gating,
 ## To-do / tests
 - [ ] Pick ecoregion dataset and do the spatial join.
 - [ ] Count observers spanning regions; quantify cost.
@@ -81,4 +80,28 @@ Train only uses seen species x seen regions. Challenge sets are never used for t
 - [ ] Decide the force-to-train vs sub-cap policy for prolific observers on the eval side.
 
 ## Starter prompt for a new chat
-"Work through 02-split-design.md with me, grill-me style. Start with which claims I want each split to make, then the ecoregion choice."
+Work through 02-split-design.md with me, grill-me style.
+
+Start with which claims I want each split to make, then the ecoregion choice.
+
+Context carried from 01: observer counts are heavily right-skewed. A pool-wide
+simulation found that a per-observer cap of ~44 brings DEFF from ~103 down to
+~1.98 (using rho=0.05, still an unmeasured placeholder). This number is
+provisional, not final — it was computed on the whole pool, not on whoever
+actually ends up on the eval side after grouping, and the pool itself is
+about to change (species>300 rule removed, moved to 03 — see below).
+
+Open question to add: splits already group whole observers to one
+side (geographic/ecoregion hold-out, observer-in-held-out-region goes to the
+held-out side). When a prolific observer lands on the eval side under those
+grouping rules, should they be forced onto train instead, or sub-capped
+within eval? Once that policy is set, the next step is simulating the
+resulting eval-side observer distribution and recomputing DEFF against the
+real numbers, not the pool-wide estimate.
+
+Also carried from 01: the observations-per-species>300 rule has been removed
+as a pool-wide eligibility filter (it was overkill — solving a narrow
+within-species-support need for the 03 species-isolation diagnostic by
+restricting the entire pool). This changes candidate pool composition, so
+any observer-distribution numbers from 01 need re-running once the new pool
+is in place.
