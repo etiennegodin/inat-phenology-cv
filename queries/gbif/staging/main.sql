@@ -1,10 +1,11 @@
 -- non-commercial set
 
 ATTACH '/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/gbif_cv_pheno_raw.duckdb' AS source (READ_ONLY);
-
+INSTALL spatial;
+LOAD spatial;
 CREATE SCHEMA IF NOT EXISTS staging;
 
--- main table
+-- main table schema
 CREATE OR REPLACE TABLE staging.candidates
 (
     gbifID BIGINT PRIMARY KEY,
@@ -30,6 +31,7 @@ CREATE OR REPLACE TABLE staging.candidates
     coordinateUncertaintyInMeters BIGINT,
     taxonRank VARCHAR,
     geom GEOMETRY,
+    geom_laea GEOMETRY, -- transformed to match ecoregions' Lambert Azimuthal Equal Area projection
     ecoregion_1 INT,
     ecoregion_2 INT,
     ecoregion_3 INT
@@ -56,7 +58,9 @@ INSERT INTO staging.candidates (gbifID, label,
         hasCoordinate,
         hasGeospatialIssues,
         coordinateUncertaintyInMeters,
-        taxonRank)
+        taxonRank,
+        geom,
+        geom_laea)
 WITH base AS(
     SELECT
         o.gbifID,
@@ -80,6 +84,10 @@ WITH base AS(
         hasGeospatialIssues,
         coordinateUncertaintyInMeters,
         taxonRank,
+        ST_Point(
+            TRY_CAST(decimalLongitude AS DOUBLE),
+            TRY_CAST(decimalLatitude AS DOUBLE)) AS geom
+
     FROM source.main.occurrence o
     WHERE o.gbifID IN (SELECT gbifID FROM raw.with_pheno) -- with annotations
     AND o.taxonID IN (SELECT taxonID FROM raw.species_list) --from raw quebec species
@@ -107,7 +115,13 @@ SELECT
     b.gbifID,
     l.flags AS label,
     b.*EXCLUDE(gbifID),
-    g.geom
+    ST_Transform(
+        b.geom,
+        'EPSG:4326',
+        '+proj=laea +lat_0=45 +lon_0=-100 +x_0=0 +y_0=0 +a=6370997 +b=6370997 +units=m +no_defs',
+        always_xy := true
+    ) AS geom_laea --Lambert Azimuthal Equal Area projection
+
 
 FROM base b
 JOIN labels l
@@ -212,33 +226,3 @@ SELECT *
 FROM counts
 QUALIFY row_number() OVER (ORDER BY obs_count DESC)
         <= ceil(count(*) OVER () * 0.01)
-
-
---ecoregions
-INSTALL spatial;
-LOAD spatial;
-
--- create raw table
-CREATE TABLE raw.ecoregions AS
-SELECT *
-FROM ST_Read('/home/etienne/projects/inat-phenology-cv/data/CEC_ecoregions/terr_ecoregions_v2_level_iii_shapefile/NA_TerrEcoregions_III/data/NA_Terrestrial_Ecoregions_v2_level3.shp');
-
-
--- compute geom from observations
-UPDATE candidates AS c
-SET geom = ST_Point(
-    TRY_CAST(c.decimalLongitude AS DOUBLE),
-    TRY_CAST(c.decimalLatitude AS DOUBLE)
-)
-WHERE c.geom IS NULL;
-
-
--- geo query
-UPDATE candidates AS c
-SET
-    ecoregion_1 = TRY_CAST(e.LEVEL1 AS INTEGER),
-    ecoregion_2 = TRY_CAST(string_split(e.LEVEL2, '.')[2] AS INTEGER),
-    ecoregion_3 = TRY_CAST(string_split(e.LEVEL3, '.')[3] AS INTEGER)
-FROM raw.ecoregions AS e
-WHERE ST_Covers(e.geom, c.geom);
-;
