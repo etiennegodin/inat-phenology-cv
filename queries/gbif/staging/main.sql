@@ -3,6 +3,8 @@
 ATTACH '/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/gbif_cv_pheno_raw.duckdb' AS source (READ_ONLY);
 INSTALL spatial;
 LOAD spatial;
+SET geometry_always_xy = true;
+
 CREATE SCHEMA IF NOT EXISTS staging;
 
 -- main table schema
@@ -34,8 +36,11 @@ CREATE OR REPLACE TABLE staging.candidates
     geom_laea GEOMETRY, -- transformed to match ecoregions' Lambert Azimuthal Equal Area projection
     ecoregion_1 INT,
     ecoregion_2 INT,
-    ecoregion_3 INT
-)
+    ecoregion_3 INT,
+    distance2Montreal DOUBLE,
+    distance_bucket INT,
+    test_geo_set INT
+);
 
 -- main table
 INSERT INTO staging.candidates (gbifID, label,
@@ -60,8 +65,16 @@ INSERT INTO staging.candidates (gbifID, label,
         coordinateUncertaintyInMeters,
         taxonRank,
         geom,
-        geom_laea)
-WITH base AS(
+        geom_laea,
+        distance2Montreal,
+        distance_bucket)
+WITH params
+AS (
+    SELECT
+    ST_POINT(-73.6126695851, 45.5046480626) AS montreal_point
+
+),
+base AS(
     SELECT
         o.gbifID,
         o.reproductiveCondition,
@@ -86,7 +99,8 @@ WITH base AS(
         taxonRank,
         ST_Point(
             TRY_CAST(decimalLongitude AS DOUBLE),
-            TRY_CAST(decimalLatitude AS DOUBLE)) AS geom
+            TRY_CAST(decimalLatitude AS DOUBLE)
+            ) AS geom
 
     FROM source.main.occurrence o
     WHERE o.gbifID IN (SELECT gbifID FROM raw.with_pheno) -- with annotations
@@ -107,9 +121,18 @@ SELECT
     gbifID,
     list_transform(
         cats,
-        c -> CASE WHEN list_contains(str_split(s, '|'), c) THEN 1 ELSE 0 END
+        lambda c: CASE
+            WHEN list_contains(str_split(s, '|'), c) THEN 1
+            ELSE 0
+        END
     ) AS flags
 FROM data, categories
+), distance AS(
+    SELECT
+    gbifID,
+    ROUND(ST_Distance_Spheroid(geom, montreal_point) / 1000,3) AS distance2Montreal
+    FROM base b
+    CROSS JOIN params p
 )
 SELECT
     b.gbifID,
@@ -120,109 +143,19 @@ SELECT
         'EPSG:4326',
         '+proj=laea +lat_0=45 +lon_0=-100 +x_0=0 +y_0=0 +a=6370997 +b=6370997 +units=m +no_defs',
         always_xy := true
-    ) AS geom_laea --Lambert Azimuthal Equal Area projection
-
-
+    ) AS geom_laea, --Lambert Azimuthal Equal Area projection
+    d.distance2Montreal,
+    CASE
+        WHEN d.distance2Montreal < 175 THEN 0
+        WHEN d.distance2Montreal BETWEEN 225 AND 550 THEN 1
+        WHEN d.distance2Montreal BETWEEN 650 AND 1150 THEN 2
+        WHEN d.distance2Montreal BETWEEN 1250 AND 1300 THEN 3
+        WHEN d.distance2Montreal > 1350 THEN 4
+        ELSE NULL
+    END as distance_bucket
 FROM base b
 JOIN labels l
     ON l.gbifID = b.gbifID
+JOIN distance d
+    ON d.gbifID = b.gbifID
 ON CONFLICT (gbifID) DO NOTHING;
-
-
--- label distribution
-CREATE OR REPLACE VIEW staging.label_hist AS
-SELECT * FROM histogram(staging.candidates, label, bin_count := 52, technique := 'auto');
-
--- mean observation per observer
-
-CREATE OR REPLACE VIEW staging.observers_observations_hist AS
-WITH counts AS(
-
-SELECT
-    recordedBy,
-    COUNT(*) AS obs_count
-FROM staging.candidates
-GROUP BY recordedBy
-),
-binned AS (
-  SELECT
-    floor(log10(obs_count) * 4)::INTEGER AS bin
-  FROM counts
-  WHERE obs_count > 0
-)
-SELECT
-  greatest(1, ceil(pow(10, bin / 4.0)))::BIGINT AS lower_bound,
-  (ceil(pow(10, (bin + 1) / 4.0)) - 1)::BIGINT AS upper_bound,
-  count(*) AS n_observers
-FROM binned
-GROUP BY bin
-ORDER BY bin;
-
-CREATE OR REPLACE VIEW staging.observers_observations_stats AS
-WITH
-params AS(
-    SELECT
-        0.05 AS rho,
-        44 AS cap
-),
-capped AS(
-    SELECT *
-    FROM staging.candidates
-    CROSS JOIN params AS p
-
-    QUALIFY ROW_NUMBER() OVER (
-        PARTITION BY recordedBy
-        ORDER BY random()
-    ) <= p.cap
-),
-counts AS(
-    SELECT
-        recordedBy,
-        COUNT(*) AS obs_count
-    FROM capped
-    GROUP BY recordedBy
-    ORDER BY obs_count DESC
-), top1p AS(
-    -- top 1% rows
-    SELECT *
-    FROM counts
-    QUALIFY row_number() OVER (ORDER BY obs_count DESC)
-            <= ceil(count(*) OVER () * 0.01)
-), top1p_sum AS(
-    SELECT
-        SUM(obs_count) AS top1
-    FROM top1p
-), stats AS(
-    SELECT
-        avg(obs_count) AS mean,
-        max(obs_count) AS max,
-        var_pop(obs_count)  AS population_variance,
-        stddev_pop(obs_count) AS population_sd,
-        median(obs_count) AS median,
-        any_value(top1) AS top1_obs,
-        any_value(top1) / SUM(obs_count) AS top1_fraction
-
-    FROM counts
-    CROSS JOIN top1p_sum
-)
-SELECT
-    *,
-    1 + rho * (mean-1) + rho * (population_variance/mean) AS DEFF
-FROM stats
-CROSS JOIN params
-
-
-CREATE OR REPLACE VIEW staging.top1p_observers AS
-WITH counts AS(
-    SELECT
-        recordedBy,
-        COUNT(*) AS obs_count
-    FROM staging.candidates
-    GROUP BY recordedBy
-    ORDER BY obs_count DESC
-)
--- top 1% rows
-SELECT *
-FROM counts
-QUALIFY row_number() OVER (ORDER BY obs_count DESC)
-        <= ceil(count(*) OVER () * 0.01)
