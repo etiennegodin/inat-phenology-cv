@@ -1,31 +1,83 @@
-INSTALL spatial;
+
 LOAD spatial;
 
---ecoregions
-
 -- create raw table
-CREATE TABLE raw.ecoregions AS
+CREATE TABLE IF NOT EXISTS raw.ecoregions  AS
 SELECT *
 FROM ST_Read('/home/etienne/projects/inat-phenology-cv/data/CEC_ecoregions/terr_ecoregions_v2_level_iii_shapefile/NA_TerrEcoregions_III/data/NA_Terrestrial_Ecoregions_v2_level3.shp');
 
-CREATE INDEX ecoregions_geom_idx ON raw.ecoregions USING RTREE (geom);
 
+-- Spatial join: assign ecoregion codes to each candidate observation.
+-- Two-pass strategy:
+--   Pass 1: simplified polygons (500m tolerance) — fast, covers ~96% of points
+--   Pass 2: original polygons — precise, only for the ~4% NULLs near boundaries
+-- Points outside ecoregion coverage remain NULL.
 
--- spatial join
+-- ============================================================
+-- Pass 1: Simplified geometries (fast bulk pass)
+-- ============================================================
+CREATE OR REPLACE TEMP TABLE ecoregions_simple AS
+SELECT
+    LEVEL1,
+    LEVEL2,
+    LEVEL3,
+    ST_Simplify(geom, 500) AS geom
+FROM raw.ecoregions;
 
--- check before running
-EXPLAIN ANALYZE
-SELECT "gbifID", l1, l2, l3
+UPDATE staging.candidates AS c
+SET
+    ecoregion_1 = TRY_CAST(e.LEVEL1 AS INTEGER),
+    ecoregion_2 = TRY_CAST(list_extract(string_split(e.LEVEL2, '.'), 2) AS INTEGER),
+    ecoregion_3 = TRY_CAST(list_extract(string_split(e.LEVEL3, '.'), 3) AS INTEGER)
+FROM ecoregions_simple AS e
+WHERE ST_CoveredBy(c.geom_laea, e.geom);
+
+DROP TABLE IF EXISTS ecoregions_simple;
+
+-- ============================================================
+-- Pass 2: Original geometries (precise recovery for NULLs)
+-- ============================================================
+-- Only ~39K rows with ecoregion_1 IS NULL need the expensive check.
+-- Smallest-area polygon wins when a point sits on a shared boundary.
+UPDATE staging.candidates AS c
+SET
+    ecoregion_1 = eco.l1,
+    ecoregion_2 = eco.l2,
+    ecoregion_3 = eco.l3
 FROM (
     SELECT
-        c."gbifID",
-        TRY_CAST(e.LEVEL1 AS INTEGER) AS l1,
-        TRY_CAST(list_extract(string_split(e.LEVEL2, '.'), 2) AS INTEGER) AS l2,
-        TRY_CAST(list_extract(string_split(e.LEVEL3, '.'), 3) AS INTEGER) AS l3,
-        ROW_NUMBER() OVER (PARTITION BY c.gbifID ORDER BY e.Area_SqKm) AS rn
-    FROM staging.candidates AS c
-    JOIN raw.ecoregions AS e
-      ON ST_CoveredBy(c.geom_laea, e.geom)
-)
-WHERE rn = 1
-LIMIT 10;
+        gbifID,
+        TRY_CAST(LEVEL1 AS INTEGER) AS l1,
+        TRY_CAST(list_extract(string_split(LEVEL2, '.'), 2) AS INTEGER) AS l2,
+        TRY_CAST(list_extract(string_split(LEVEL3, '.'), 3) AS INTEGER) AS l3
+    FROM (
+        SELECT
+            c2."gbifID" AS gbifID,
+            e.LEVEL1,
+            e.LEVEL2,
+            e.LEVEL3,
+            ROW_NUMBER() OVER (PARTITION BY c2."gbifID" ORDER BY e.Area_SqKm ASC) AS rn
+        FROM staging.candidates AS c2
+        JOIN raw.ecoregions AS e
+          ON ST_CoveredBy(c2.geom_laea, e.geom)
+        WHERE c2.ecoregion_1 IS NULL
+    )
+    WHERE rn = 1
+) AS eco
+WHERE c."gbifID" = eco.gbifID;
+
+-- ============================================================
+-- Validation
+-- ============================================================
+SELECT
+    count(*) AS total,
+    count(*) FILTER (WHERE ecoregion_1 IS NOT NULL) AS with_ecoregion,
+    count(*) FILTER (WHERE ecoregion_1 IS NULL) AS without_ecoregion,
+    round(100.0 * count(*) FILTER (WHERE ecoregion_1 IS NOT NULL) / count(*), 2) AS pct_matched
+FROM staging.candidates;
+
+SELECT ecoregion_1, count(*) AS n
+FROM staging.candidates
+WHERE ecoregion_1 IS NOT NULL
+GROUP BY ecoregion_1
+ORDER BY n DESC;
