@@ -18,6 +18,10 @@ CREATE OR REPLACE TABLE staging.candidates
     "references" VARCHAR,
     recordedBy VARCHAR,
     taxonID BIGINT,
+    speciesKey VARCHAR,
+    genusKey VARCHAR,
+    familyKey VARCHAR,
+    orderKey VARCHAR,
     scientificName VARCHAR,
     endDayOfYear INT,
     year INT,
@@ -50,6 +54,10 @@ INSERT INTO staging.candidates (gbifID, label,
         "references",
         recordedBy,
         taxonID,
+        speciesKey,
+        genusKey,
+        familyKey,
+        orderKey,
         scientificName,
         endDayOfYear,
         year,
@@ -83,6 +91,10 @@ base AS(
         "references",
         recordedBy,
         o.taxonID,
+        o.speciesKey,
+        o.genusKey,
+        o.familyKey,
+        o.orderKey,
         o.scientificName,
         endDayOfYear,
         year,
@@ -146,8 +158,8 @@ SELECT
     ) AS geom_laea, --Lambert Azimuthal Equal Area projection
     d.distance2Montreal,
     CASE
-        WHEN d.distance2Montreal < 175 THEN 0
-        WHEN d.distance2Montreal BETWEEN 225 AND 550 THEN 1
+        WHEN d.distance2Montreal < 250 THEN 0
+        WHEN d.distance2Montreal BETWEEN 350 AND 550 THEN 1
         WHEN d.distance2Montreal BETWEEN 650 AND 1150 THEN 2
         WHEN d.distance2Montreal BETWEEN 1250 AND 1300 THEN 3
         WHEN d.distance2Montreal > 1350 THEN 4

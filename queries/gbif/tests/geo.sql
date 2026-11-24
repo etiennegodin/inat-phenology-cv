@@ -3,7 +3,7 @@ CREATE SCHEMA IF NOT EXISTS tests;
 
 -- test set 4
 CREATE OR REPLACE TABLE tests.geo4 AS
-SELECT * FROM geo_test_set(4)
+SELECT * FROM geo_test_set(4);
 
 -- label distribution
 CREATE OR REPLACE VIEW tests.geo4_label_hist AS
@@ -17,7 +17,7 @@ SELECT * FROM test_set_stats('tests.geo4');
 
 -- test set 3
 CREATE OR REPLACE TABLE tests.geo3 AS
-SELECT * FROM geo_test_set(3)
+SELECT * FROM geo_test_set(3);
 
 -- label distribution
 CREATE OR REPLACE VIEW tests.geo3_label_hist AS
@@ -28,7 +28,7 @@ SELECT * FROM test_set_stats('tests.geo3');
 
 -- test set 2
 CREATE OR REPLACE TABLE tests.geo2 AS
-SELECT * FROM geo_test_set(2)
+SELECT * FROM geo_test_set(2);
 
 -- label distribution
 CREATE OR REPLACE VIEW tests.geo2_label_hist AS
@@ -39,7 +39,7 @@ SELECT * FROM test_set_stats('tests.geo2');
 
 -- test set 1
 CREATE OR REPLACE TABLE tests.geo1 AS
-SELECT * FROM geo_test_set(1)
+SELECT * FROM geo_test_set(1);
 
 -- label distribution
 CREATE OR REPLACE VIEW tests.geo1_label_hist AS
