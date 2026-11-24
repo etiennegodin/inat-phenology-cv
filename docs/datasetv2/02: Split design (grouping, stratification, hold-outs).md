@@ -20,6 +20,21 @@ Each split makes a claim. Decide the claims first, then the mechanics.
 
 Train only uses seen species x seen regions. Challenge sets are never used for tuning.
 
+
+## Rho calcul
+$k$ = number of observers
+
+$m_i$ number of observation by observer $i$
+
+$\bar{p_i}$ = observers $i$ positive rate
+
+$\bar{p}$ = overall positive rate
+
+$N$ = total observations
+
+
+
+
 ## Carve order
 1. Apply eligibility rules (see 01).
 2. Choose held-out ecoregions and species; carve them first.

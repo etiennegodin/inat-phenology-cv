@@ -1,63 +1,49 @@
 
-
 CREATE SCHEMA IF NOT EXISTS tests;
 
+-- test set 4
 CREATE OR REPLACE TABLE tests.geo4 AS
-SELECT
-    gbifID,
-    label,
-    "recordedBy",
-    geom,
-    geom_laea, -- transformed to match ecoregions' Lambert Azimuthal Equal Area projection
-    ecoregion_1,
-    ecoregion_2,
-    ecoregion_3,
-    distance2Montreal,
-    distance_bucket
-FROM staging.candidates
-WHERE test_geo_set = 4;
+SELECT * FROM geo_test_set(4)
 
+-- label distribution
+CREATE OR REPLACE VIEW tests.geo4_label_hist AS
+SELECT * FROM histogram(tests.geo4, label, bin_count := 52, technique := 'auto');
+
+CREATE OR REPLACE TABLE tests.geo4_stats AS
+SELECT * FROM test_set_stats('tests.geo4');
+
+
+
+
+-- test set 3
 CREATE OR REPLACE TABLE tests.geo3 AS
-SELECT
-    gbifID,
-    label,
-    "recordedBy",
-    geom,
-    geom_laea, -- transformed to match ecoregions' Lambert Azimuthal Equal Area projection
-    ecoregion_1,
-    ecoregion_2,
-    ecoregion_3,
-    distance2Montreal,
-    distance_bucket
-FROM staging.candidates
-WHERE test_geo_set = 3;
+SELECT * FROM geo_test_set(3)
 
+-- label distribution
+CREATE OR REPLACE VIEW tests.geo3_label_hist AS
+SELECT * FROM histogram(tests.geo3, label, bin_count := 52, technique := 'auto');
+
+CREATE OR REPLACE TABLE tests.geo3_stats AS
+SELECT * FROM test_set_stats('tests.geo3');
+
+-- test set 2
 CREATE OR REPLACE TABLE tests.geo2 AS
-SELECT
-    gbifID,
-    label,
-    "recordedBy",
-    geom,
-    geom_laea, -- transformed to match ecoregions' Lambert Azimuthal Equal Area projection
-    ecoregion_1,
-    ecoregion_2,
-    ecoregion_3,
-    distance2Montreal,
-    distance_bucket
-FROM staging.candidates
-WHERE test_geo_set = 2;
+SELECT * FROM geo_test_set(2)
 
+-- label distribution
+CREATE OR REPLACE VIEW tests.geo2_label_hist AS
+SELECT * FROM histogram(tests.geo2, label, bin_count := 52, technique := 'auto');
+
+CREATE OR REPLACE TABLE tests.geo2_stats AS
+SELECT * FROM test_set_stats('tests.geo2');
+
+-- test set 1
 CREATE OR REPLACE TABLE tests.geo1 AS
-SELECT
-    gbifID,
-    label,
-    "recordedBy",
-    geom,
-    geom_laea, -- transformed to match ecoregions' Lambert Azimuthal Equal Area projection
-    ecoregion_1,
-    ecoregion_2,
-    ecoregion_3,
-    distance2Montreal,
-    distance_bucket
-FROM staging.candidates
-WHERE test_geo_set = 1;
+SELECT * FROM geo_test_set(1)
+
+-- label distribution
+CREATE OR REPLACE VIEW tests.geo1_label_hist AS
+SELECT * FROM histogram(tests.geo1, label, bin_count := 52, technique := 'auto');
+
+CREATE OR REPLACE TABLE tests.geo1_stats AS
+SELECT * FROM test_set_stats('tests.geo1');
