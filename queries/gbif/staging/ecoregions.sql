@@ -69,6 +69,8 @@ WHERE c."gbifID" = eco.gbifID;
 -- ============================================================
 -- Validation
 -- ============================================================
+
+CREATE OR REPLACE VIEW staging.ecoregions_join_stats AS
 SELECT
     count(*) AS total,
     count(*) FILTER (WHERE ecoregion_1 IS NOT NULL) AS with_ecoregion,
@@ -76,8 +78,5 @@ SELECT
     round(100.0 * count(*) FILTER (WHERE ecoregion_1 IS NOT NULL) / count(*), 2) AS pct_matched
 FROM staging.candidates;
 
-SELECT ecoregion_1, count(*) AS n
-FROM staging.candidates
-WHERE ecoregion_1 IS NOT NULL
-GROUP BY ecoregion_1
-ORDER BY n DESC;
+
+CREATE OR REPLACE VIEW staging.ecoregions_stats AS
