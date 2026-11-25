@@ -44,17 +44,6 @@ ORDER BY n DESC;
 COPY tests.genus_candidates TO '/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/genus_candidates_holdout.csv' (FORMAT CSV);
 
 
--- check how many obs, and hierarchical branches from a given obs range
-SELECT
-    SUM(n) AS total_obs,
-    COUNT (DISTINCT "classKey"),
-    COUNT (DISTINCT "orderKey"),
-    COUNT (DISTINCT "familyKey"),
-    COUNT (DISTINCT "genusKey")
-
-FROM tests.genus_candidates
-WHERE n BETWEEN 800 AND 1200;
-
 
 -- apply that range to an actual lookup table
 CREATE OR REPLACE TABLE staging.species_holdout AS
@@ -99,6 +88,11 @@ SELECT
     gbifID,
     label,
     "recordedBy",
+    "classKey",
+    "orderKey",
+    "familyKey",
+    "genusKey",
+    "speciesKey",
     test_species_set
 FROM staging.candidates
 WHERE test_species_set IS TRUE;
@@ -110,10 +104,19 @@ SELECT * FROM histogram(tests.species, label, bin_count := 52, technique := 'aut
 CREATE OR REPLACE TABLE tests.species_stats AS
 SELECT * FROM test_set_stats('tests.species');
 
+CREATE OR REPLACE VIEW tests.species_dist AS
+SELECT
+    COUNT(*),
+    COUNT (DISTINCT "classKey"),
+    COUNT (DISTINCT "orderKey"),
+    COUNT (DISTINCT "familyKey"),
+    COUNT (DISTINCT "genusKey"),
+    COUNT (DISTINCT "speciesKey")
+
+FROM tests.species;
 
 
 -- GEO TEST SETS
-
 
 
 -- test set 4
