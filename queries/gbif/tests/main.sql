@@ -1,4 +1,8 @@
 
+CREATE SCHEMA IF NOT EXISTS tests;
+
+-- SPECIES TEST SET
+
 -- create table with stats about species obs
 CREATE OR REPLACE TABLE tests.species_breakdown AS
 SELECT
@@ -11,7 +15,7 @@ SELECT
     COUNT(*) AS n,
     GROUPING_ID(classKey, orderKey, familyKey, genusKey, speciesKey) AS grouping_level
 FROM staging.candidates
-WHERE test_geo_set = 0
+WHERE train_geo_set = 1
 GROUP BY ROLLUP (classKey, orderKey, familyKey, genusKey, speciesKey)
 ORDER BY classKey, orderKey, familyKey, genusKey, grouping_level, speciesKey;
 
@@ -55,18 +59,19 @@ WHERE n BETWEEN 800 AND 1200;
 -- apply that range to an actual lookup table
 CREATE OR REPLACE TABLE staging.species_holdout AS
 SELECT
-    DISTINCT "genusKey" AS genusKey
+    DISTINCT "genusKey" AS genusKey,
+    n
 FROM tests.genus_candidates
-WHERE n BETWEEN 800 AND 1200;
+WHERE n BETWEEN 800 AND 1200
+ORDER BY n DESC;
 
 
 -- update species set in candidates
-UPDATE staging.candidates AS c
-SET test_species_set = FALSE;
 
 UPDATE staging.candidates AS c
 SET test_species_set = TRUE
-WHERE "genusKey" IN( SELECT * FROM staging.species_holdout);
+WHERE "genusKey" IN( SELECT "genusKey" FROM staging.species_holdout)
+    AND train_geo_set = 1;
 
 -- update observer table if seen genera
 UPDATE staging.observers AS c
@@ -95,7 +100,6 @@ SELECT
     label,
     "recordedBy",
     test_species_set
-
 FROM staging.candidates
 WHERE test_species_set IS TRUE;
 
@@ -105,3 +109,63 @@ SELECT * FROM histogram(tests.species, label, bin_count := 52, technique := 'aut
 
 CREATE OR REPLACE TABLE tests.species_stats AS
 SELECT * FROM test_set_stats('tests.species');
+
+
+
+-- GEO TEST SETS
+
+
+
+-- test set 4
+CREATE OR REPLACE TABLE tests.geo4 AS
+SELECT * FROM geo_test_set(4);
+
+-- label distribution
+CREATE OR REPLACE VIEW tests.geo4_label_hist AS
+SELECT * FROM histogram(tests.geo4, label, bin_count := 52, technique := 'auto');
+
+CREATE OR REPLACE TABLE tests.geo4_stats AS
+SELECT * FROM test_set_stats('tests.geo4');
+
+-- test set 3
+CREATE OR REPLACE TABLE tests.geo3 AS
+SELECT * FROM geo_test_set(3);
+
+-- label distribution
+CREATE OR REPLACE VIEW tests.geo3_label_hist AS
+SELECT * FROM histogram(tests.geo3, label, bin_count := 52, technique := 'auto');
+
+CREATE OR REPLACE TABLE tests.geo3_stats AS
+SELECT * FROM test_set_stats('tests.geo3');
+
+-- test set 2
+CREATE OR REPLACE TABLE tests.geo2 AS
+SELECT * FROM geo_test_set(2);
+
+-- label distribution
+CREATE OR REPLACE VIEW tests.geo2_label_hist AS
+SELECT * FROM histogram(tests.geo2, label, bin_count := 52, technique := 'auto');
+
+CREATE OR REPLACE TABLE tests.geo2_stats AS
+SELECT * FROM test_set_stats('tests.geo2');
+
+-- test set 1
+CREATE OR REPLACE TABLE tests.geo1 AS
+SELECT * FROM geo_test_set(1);
+
+-- label distribution
+CREATE OR REPLACE VIEW tests.geo1_label_hist AS
+SELECT * FROM histogram(tests.geo1, label, bin_count := 52, technique := 'auto');
+
+CREATE OR REPLACE TABLE tests.geo1_stats AS
+SELECT * FROM test_set_stats('tests.geo1');
+
+
+SELECT test_geo_set, COUNT(*)
+FROM staging.candidates
+GROUP BY test_geo_set
+ORDER BY test_geo_set;
+
+SELECT test_species_set, COUNT(*)
+FROM staging.candidates
+GROUP BY test_species_set

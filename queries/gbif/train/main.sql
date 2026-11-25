@@ -1,7 +1,19 @@
 
+CREATE SCHEMA IF NOT EXISTS train;
 
 
-CREATE OR REPLACE TABLE tests.val AS
+CREATE OR REPLACE TABLE train.all AS
+-- observers did not contribute to any test sets
+WITH observers_kept AS(
+    SELECT "recordedBy"
+    FROM staging.observers
+    WHERE geo_set_1 = FALSE
+        AND geo_set_1 = FALSE
+        AND geo_set_2 = FALSE
+        AND geo_set_3 = FALSE
+        AND geo_set_4 = FALSE
+        AND species_set = FALSE
+)
 SELECT
     gbifID,
     label,
@@ -9,5 +21,7 @@ SELECT
     test_geo_set,
     test_species_set
 FROM staging.candidates
-WHERE test_geo_set = 0
-    AND test_species_set IS FALSE;
+
+WHERE train_geo_set = 1
+    AND test_species_set IS NULL
+    AND "recordedBy" NOT IN ( SELECT * FROM observers_kept);
