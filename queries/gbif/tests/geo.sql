@@ -12,9 +12,6 @@ SELECT * FROM histogram(tests.geo4, label, bin_count := 52, technique := 'auto')
 CREATE OR REPLACE TABLE tests.geo4_stats AS
 SELECT * FROM test_set_stats('tests.geo4');
 
-
-
-
 -- test set 3
 CREATE OR REPLACE TABLE tests.geo3 AS
 SELECT * FROM geo_test_set(3);

@@ -1,22 +1,27 @@
 
+-- create table with stats about species obs
 CREATE OR REPLACE TABLE tests.species_breakdown AS
 SELECT
+    "classKey",
+    "orderKey",
     "familyKey",
     "genusKey",
     "speciesKey",
     any_value("scientificName") AS scientificName,
     COUNT(*) AS n,
-    GROUPING_ID(familyKey, genusKey, speciesKey) AS grouping_level
+    GROUPING_ID(classKey, orderKey, familyKey, genusKey, speciesKey) AS grouping_level
 FROM staging.candidates
-WHERE distance_bucket = 0
-GROUP BY ROLLUP (familyKey, genusKey, speciesKey)
-ORDER BY familyKey, genusKey, grouping_level, speciesKey
+WHERE test_geo_set = 0
+GROUP BY ROLLUP (classKey, orderKey, familyKey, genusKey, speciesKey)
+ORDER BY classKey, orderKey, familyKey, genusKey, grouping_level, speciesKey;
 
 --grouping_level = 0 means a species row;
 --1 means a genus subtotal;
 --3 means a family subtotal;
 -- and 7 means the grand total
 
+
+-- create rough candidates for eda
 
 CREATE OR REPLACE VIEW tests.genus_candidates AS
 SELECT s.*
@@ -26,9 +31,77 @@ WHERE s.grouping_level = 1
         SELECT
             DISTINCT genusKey,
         FROM tests.species_breakdown
-        WHERE n > 1000
+        WHERE n > 500
          AND grouping_level = 1
     )
 ORDER BY n DESC;
 
+
 COPY tests.genus_candidates TO '/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/genus_candidates_holdout.csv' (FORMAT CSV);
+
+
+-- check how many obs, and hierarchical branches from a given obs range
+SELECT
+    SUM(n) AS total_obs,
+    COUNT (DISTINCT "classKey"),
+    COUNT (DISTINCT "orderKey"),
+    COUNT (DISTINCT "familyKey"),
+    COUNT (DISTINCT "genusKey")
+
+FROM tests.genus_candidates
+WHERE n BETWEEN 800 AND 1200;
+
+
+-- apply that range to an actual lookup table
+CREATE OR REPLACE TABLE staging.species_holdout AS
+SELECT
+    DISTINCT "genusKey" AS genusKey
+FROM tests.genus_candidates
+WHERE n BETWEEN 800 AND 1200;
+
+
+-- update species set in candidates
+UPDATE staging.candidates AS c
+SET test_species_set = FALSE;
+
+UPDATE staging.candidates AS c
+SET test_species_set = TRUE
+WHERE "genusKey" IN( SELECT * FROM staging.species_holdout);
+
+-- update observer table if seen genera
+UPDATE staging.observers AS c
+SET species_set = FALSE;
+
+UPDATE staging.observers
+SET species_set = TRUE
+WHERE "recordedBy" IN (
+    SELECT "recordedBy"
+    FROM  staging.candidates
+    WHERE test_species_set IS TRUE
+);
+
+-- remove held out species from geo sets
+UPDATE staging.candidates AS c
+SET test_geo_set = NULL
+WHERE "genusKey" IN (
+    SELECT "genusKey"
+    FROM  staging.species_holdout
+);
+
+-- create test set
+CREATE OR REPLACE TABLE tests.species AS
+SELECT
+    gbifID,
+    label,
+    "recordedBy",
+    test_species_set
+
+FROM staging.candidates
+WHERE test_species_set IS TRUE;
+
+-- label distribution
+CREATE OR REPLACE VIEW tests.species_label_hist AS
+SELECT * FROM histogram(tests.species, label, bin_count := 52, technique := 'auto');
+
+CREATE OR REPLACE TABLE tests.species_stats AS
+SELECT * FROM test_set_stats('tests.species');

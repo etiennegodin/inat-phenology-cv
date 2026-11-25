@@ -22,6 +22,7 @@ CREATE OR REPLACE TABLE staging.candidates
     genusKey VARCHAR,
     familyKey VARCHAR,
     orderKey VARCHAR,
+    classKey VARCHAR,
     scientificName VARCHAR,
     endDayOfYear INT,
     year INT,
@@ -43,7 +44,8 @@ CREATE OR REPLACE TABLE staging.candidates
     ecoregion_3 INT,
     distance2Montreal DOUBLE,
     distance_bucket INT,
-    test_geo_set INT
+    test_geo_set INT,
+    test_species_set INT
 );
 
 -- main table
@@ -58,6 +60,7 @@ INSERT INTO staging.candidates (gbifID, label,
         genusKey,
         familyKey,
         orderKey,
+        classKey,
         scientificName,
         endDayOfYear,
         year,
@@ -95,6 +98,7 @@ base AS(
         o.genusKey,
         o.familyKey,
         o.orderKey,
+        o.classKey,
         o.scientificName,
         endDayOfYear,
         year,
@@ -158,10 +162,10 @@ SELECT
     ) AS geom_laea, --Lambert Azimuthal Equal Area projection
     d.distance2Montreal,
     CASE
-        WHEN d.distance2Montreal < 250 THEN 0
-        WHEN d.distance2Montreal BETWEEN 350 AND 550 THEN 1
-        WHEN d.distance2Montreal BETWEEN 650 AND 1150 THEN 2
-        WHEN d.distance2Montreal BETWEEN 1250 AND 1300 THEN 3
+        WHEN d.distance2Montreal < 300 THEN 0
+        WHEN d.distance2Montreal BETWEEN 400 AND 550 THEN 1
+        WHEN d.distance2Montreal BETWEEN 650 AND 900 THEN 2
+        WHEN d.distance2Montreal BETWEEN 1000 AND 1300 THEN 3
         WHEN d.distance2Montreal > 1350 THEN 4
         ELSE NULL
     END as distance_bucket
@@ -171,3 +175,14 @@ JOIN labels l
 JOIN distance d
     ON d.gbifID = b.gbifID
 ON CONFLICT (gbifID) DO NOTHING;
+
+
+CREATE OR REPLACE TABLE staging.observers(
+    recordedBy VARCHAR PRIMARY KEY,
+    geo_set_train BOOL,
+    geo_set_1 BOOL,
+    geo_set_2 BOOL,
+    geo_set_3 BOOL,
+    geo_set_4 BOOL,
+    species_set BOOL
+);
