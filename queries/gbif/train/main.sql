@@ -1,7 +1,6 @@
 
 CREATE SCHEMA IF NOT EXISTS train;
 
-
 CREATE OR REPLACE TABLE train.all AS
 -- observers did not contribute to any test sets
 WITH observers_kept AS(
@@ -25,3 +24,11 @@ FROM staging.candidates
 WHERE train_geo_set = 1
     AND test_species_set IS NULL
     AND "recordedBy" NOT IN ( SELECT * FROM observers_kept);
+
+
+-- label distribution
+CREATE OR REPLACE VIEW train.all_label_hist AS
+SELECT * FROM histogram(train.all, label, bin_count := 52, technique := 'auto');
+
+CREATE OR REPLACE TABLE train.all_stats AS
+SELECT * FROM test_set_stats('train.all');
