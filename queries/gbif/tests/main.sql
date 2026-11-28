@@ -12,6 +12,11 @@ SELECT
     "genusKey",
     "speciesKey",
     any_value("scientificName") AS scientificName,
+    any_value("genus") AS genus,
+    any_value("family") AS family,
+    any_value("order") AS order,
+    any_value("class") AS class,
+
     COUNT(*) AS n,
     GROUPING_ID(classKey, orderKey, familyKey, genusKey, speciesKey) AS grouping_level
 FROM staging.candidates
@@ -49,10 +54,13 @@ COPY tests.genus_candidates TO '/home/etienne/projects/inat-phenology-cv/dataset
 CREATE OR REPLACE TABLE staging.species_holdout AS
 SELECT
     DISTINCT "genusKey" AS genusKey,
+    "class",
+    "order",
+    genus,
     n
 FROM tests.genus_candidates
 WHERE n BETWEEN 800 AND 1200
-ORDER BY n DESC;
+ORDER BY "class", "order", n;
 
 
 -- update species set in candidates
