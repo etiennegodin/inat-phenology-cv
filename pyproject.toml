@@ -20,9 +20,6 @@ dependencies = [
     "open-clip-torch",
     "pyyaml",
     "tqdm",
-    "aiohttp",
-    "aiofiles",
-    "aiolimiter",
     "sqlparams",
 
 ]
@@ -85,6 +82,7 @@ strict = true
 
 [tool.pytest.ini_options]
 addopts = "--cov=src/plant_pheno --cov-report=term-missing --cov-report=html -s"
+testpaths = ["tests"]
 [tool.sqlfluff.core]
 dialect = "duckdb"
 templater = "placeholder"

@@ -30,11 +30,19 @@ class DuckDBAdapter:
             logger.debug("DuckDB connection closed")
         return False
 
+    @property
+    def raw_connection(self) -> duckdb.DuckDBPyConnection:
+        if self._con is None:
+            raise DBConnectionError(
+                "Database connection not established. Use within context manager."
+            )
+        return self._con
+
     def execute(self, query: str, params: Any | None = None, script: str | None = None):
         # logger.debug(query)
         # logger.debug(params)
         try:
-            return self._con.execute(query, params)
+            return self.raw_connection.execute(query, params)
         except duckdb.ParserException as e:
             raise DBError(str(e), script=script, details={"params": params}) from e
         except duckdb.InvalidInputException as e:
@@ -47,7 +55,7 @@ class DuckDBAdapter:
             raise DBError(str(e), script=script) from e
 
     def executemany(self, query: str, params: list[tuple]):
-        return self._con.executemany(query, params)
+        return self.raw_connection.executemany(query, params)
 
     def commit(self):
-        return self._con.commit()
+        return self.raw_connection.commit()

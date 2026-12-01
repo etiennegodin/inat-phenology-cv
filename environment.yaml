@@ -11,4 +11,5 @@ dependencies:
   - torchaudio
   - pip
   - pip:
+    - -e "external/inat_dataset_tools[client,sql]"
     - -e ".[dev]"      # Your local dev installation

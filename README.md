@@ -62,8 +62,11 @@ What I can say with some confidence so far:
 The package has two install profiles, because inference needs far less than training:
 
 ```bash
-git clone https://github.com/etiennegodin/inat-phenology-cv.git
+git clone --recurse-submodules https://github.com/etiennegodin/inat-phenology-cv.git
 cd inat-phenology-cv
+
+# [client] provides API/photo access; [sql] supplies DuckDB/pandas used by inference
+pip install -e "external/inat_dataset_tools[client,sql]"
 
 # inference only (the default): load a registered model and score observations
 pip install -e .
@@ -121,9 +124,8 @@ src/plant_pheno/
 ├── train/            # dataset, batch sampler, workflow, metrics, flow control, persistence
 ├── tune/             # Optuna objective
 ├── inference/        # sync, record validation, predictor, scoring pipeline
-├── inat_client/      # iNaturalist API clients, fetchers and writers
 ├── data/             # DuckDB access, SQL, adapters
-├── infra/            # logging, seeding, MLflow helpers, networking
+├── infra/            # logging, seeding, MLflow helpers
 ├── cleanlab.py       # label-quality audit
 └── register.py       # model registration
 configs/              # Hydra config groups: env, command, architecture, experiment

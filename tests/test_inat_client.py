@@ -5,8 +5,7 @@ from typing import cast
 import aiohttp
 import duckdb
 import pytest
-
-from plant_pheno.inat_client import (
+from inat_dataset_tools.inat_client import (
     BatchEndpointClient,
     BinaryFetcher,
     DuckDbWriter,

@@ -5,11 +5,7 @@ import logging
 from pathlib import Path
 
 import pandas as pd
-from pandas.core.api import DataFrame as DataFrame
-
-from ..config import OBSERVATIONS_FIELDS, IngestPhotosParams
-from ..data import DuckDBAdapter, DuckDbSQL
-from ..inat_client import (
+from inat_dataset_tools.inat_client import (
     BinaryFetcher,
     DuckDbWriter,
     EndpointConfig,
@@ -18,6 +14,10 @@ from ..inat_client import (
     RateLimiterFetcher,
     make_client,
 )
+from pandas.core.api import DataFrame as DataFrame
+
+from ..config import OBSERVATIONS_FIELDS, IngestPhotosParams
+from ..data import DuckDBAdapter, DuckDbSQL
 from ..utils import df_img_to_path
 
 logger = logging.getLogger(__name__)
@@ -110,9 +110,9 @@ class InatDataSynchronizer:
             )
 
             fetcher = RateLimiterFetcher(rate=10, ignore_not_found=True)
-            with DuckDbWriter(con, "raw.obs_requests") as writer:
+            with DuckDbWriter(con.raw_connection, "raw.obs_requests") as writer:
                 client = make_client(config, fetcher, writer)
-                asyncio.run(client.execute(obs_ids))
+                asyncio.run(client.execute([str(obs_id) for obs_id in obs_ids]))
 
             sql_api.execute("stage_obs_requests", module="inat")
 
@@ -206,4 +206,4 @@ class InatDataSynchronizer:
         )
         with LocalBinaryWriter(target_dir) as writer:
             client = make_client(config, fetcher, writer)
-            asyncio.run(client.execute(photo_ids))
+            asyncio.run(client.execute([str(photo_id) for photo_id in photo_ids]))
