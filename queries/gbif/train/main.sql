@@ -16,9 +16,9 @@ WITH observers_kept AS(
 SELECT
     gbifID,
     label,
-    "recordedBy",
-    test_geo_set,
-    test_species_set
+    'train_candidate' AS split,
+    *EXCLUDE("gbifID", label),
+
 FROM staging.candidates
 
 WHERE train_geo_set = 1

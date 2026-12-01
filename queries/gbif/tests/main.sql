@@ -95,13 +95,8 @@ CREATE OR REPLACE TABLE tests.species AS
 SELECT
     gbifID,
     label,
-    "recordedBy",
-    "classKey",
-    "orderKey",
-    "familyKey",
-    "genusKey",
-    "speciesKey",
-    test_species_set
+    'test_species' AS split,
+    *EXCLUDE("gbifID", label)
 FROM staging.candidates
 WHERE test_species_set IS TRUE;
 

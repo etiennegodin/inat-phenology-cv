@@ -12,6 +12,7 @@ CREATE OR REPLACE TABLE staging.candidates
 (
     gbifID BIGINT PRIMARY KEY,
     label INT[],
+    split VARCHAR,
     reproductiveCondition VARCHAR,
     license VARCHAR,
     catalogNumber BIGINT,
