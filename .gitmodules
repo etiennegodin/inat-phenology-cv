@@ -1,3 +1,6 @@
 [submodule "external/dinov3"]
 	path = external/dinov3
 	url = https://github.com/facebookresearch/dinov3
+[submodule "external/inat_dataset_tools"]
+	path = external/inat_dataset_tools
+	url = https://github.com/etiennegodin/inat_dataset_tools
