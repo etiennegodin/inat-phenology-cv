@@ -80,3 +80,26 @@ FROM staging.candidates;
 
 
 CREATE OR REPLACE VIEW staging.ecoregions_stats AS
+SELECT
+    repeat('  ', (1 - GROUPING(ecoregion_1))
+                 + (1 - GROUPING(ecoregion_2))
+                 + (1 - GROUPING(ecoregion_3))) ||
+    CASE
+        WHEN GROUPING(ecoregion_1) = 1 THEN 'All ecoregions'
+        WHEN GROUPING(ecoregion_2) = 1 THEN CAST(ecoregion_1 AS VARCHAR)
+        WHEN GROUPING(ecoregion_3) = 1 THEN
+             CAST(ecoregion_1 AS VARCHAR) || '.' || CAST(ecoregion_2 AS VARCHAR)
+        ELSE CAST(ecoregion_1 AS VARCHAR) || '.' || CAST(ecoregion_2 AS VARCHAR)
+             || '.' || CAST(ecoregion_3 AS VARCHAR)
+    END AS ecoregion_code,
+    COUNT(*) AS n_points,
+    COUNT(DISTINCT "recordedBy") AS n_observers,
+    COUNT(DISTINCT "taxonID") AS n_species
+FROM staging.candidates
+GROUP BY ROLLUP (ecoregion_1, ecoregion_2, ecoregion_3)
+ORDER BY ecoregion_1 NULLS FIRST,
+         ecoregion_2 NULLS FIRST,
+         ecoregion_3 NULLS FIRST;
+
+
+COPY staging.ecoregions_stats TO "/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/ecoregions.csv";
