@@ -25,12 +25,20 @@ WHERE train_geo_set = 1
     AND test_species_set IS NULL
     AND "recordedBy" NOT IN ( SELECT * FROM observers_kept);
 
+-- label distribution
+CREATE OR REPLACE VIEW train.all_label_hist AS
+SELECT * FROM histogram(train.all, label, bin_count := 52, technique := 'auto');
+
+CREATE OR REPLACE TABLE train.all_stats AS
+SELECT * FROM test_set_stats('train.all');
+
+
 
 CREATE OR REPLACE TABLE train.all_capped AS
 -- observers did not contribute to any test sets
 WITH params AS(
     SELECT
-    400 as cap
+    300 as cap
 ),
 capped AS (
     SELECT *
@@ -70,8 +78,15 @@ WHERE train_geo_set = 1
     AND "recordedBy" NOT IN ( SELECT * FROM observers_kept);
 
 -- label distribution
-CREATE OR REPLACE VIEW train.all_label_hist AS
-SELECT * FROM histogram(train.all, label, bin_count := 52, technique := 'auto');
+CREATE OR REPLACE VIEW train.all_capped_label_hist AS
+SELECT * FROM histogram(train.all_capped, label, bin_count := 52, technique := 'auto');
 
-CREATE OR REPLACE TABLE train.all_stats AS
-SELECT * FROM test_set_stats('train.all');
+CREATE OR REPLACE TABLE train.all_capped_stats AS
+SELECT * FROM test_set_stats('train.all_capped');
+
+
+SELECT
+    split,
+    COUNT(*)
+FROM train.split
+GROUP BY split
