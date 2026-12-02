@@ -4,6 +4,27 @@ from plant_pheno.data import DuckDBAdapter
 from plant_pheno.inference.sync import InatDataSynchronizer
 
 
+def test_inference_sql_loader_uses_inat_query_folder(tmp_path):
+    query_dir = tmp_path / "queries"
+    inat_query_dir = query_dir / "inat"
+    inat_query_dir.mkdir(parents=True)
+    (inat_query_dir / "init.sql").write_text(
+        "CREATE TABLE sample AS SELECT 42 AS value"
+    )
+    synchronizer = InatDataSynchronizer(
+        str(tmp_path / "inference.duckdb"),
+        str(tmp_path / "photos"),
+        str(query_dir),
+    )
+
+    with DuckDBAdapter(str(tmp_path / "inference.duckdb")) as con:
+        sql = synchronizer._init_sql_api(con)
+        sql.execute("init")
+        result = sql.fetch_df_query("SELECT value FROM sample")
+
+    assert result["value"].tolist() == [42]
+
+
 def test_format_observation_ids_accepts_single_and_multiple_urls(tmp_path):
     synchronizer = InatDataSynchronizer("unused.duckdb", str(tmp_path), "unused")
 

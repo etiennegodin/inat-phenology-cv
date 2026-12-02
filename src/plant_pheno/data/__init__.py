@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from inat_dataset_tools.sql_pipeline.db import DBConnection, DuckDbSQL, SQLEngine
+
 from .adapters import DuckDBAdapter
 from .db import (
     CREATE_EVALUATIONS_TABLE_SQL,
@@ -8,7 +10,6 @@ from .db import (
     log_model_evaluation,
 )
 from .persistence import LocalTorchSaver, RemoteTorchSaver
-from .sql import DuckDbSQL
 
 __all__ = [
     "CREATE_EVALUATIONS_TABLE_SQL",
@@ -16,7 +17,9 @@ __all__ = [
     "get_model_evaluations",
     "log_model_evaluation",
     "DuckDBAdapter",
+    "DBConnection",
     "DuckDbSQL",
+    "SQLEngine",
     "RemoteTorchSaver",
     "LocalTorchSaver",
 ]

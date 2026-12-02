@@ -5,10 +5,10 @@ import logging
 import mlflow
 import numpy as np
 import pandas as pd
+from inat_dataset_tools.sql_pipeline.db.adapters.duckdb_adapter import DuckDBAdapter
 from mlflow import MlflowClient, MlflowException
 
 from ..config import CLASS_ORDER
-from ..data import DuckDBAdapter
 from ..infra import resolve_uri
 
 logger = logging.getLogger(__name__)

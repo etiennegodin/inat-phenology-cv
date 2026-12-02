@@ -14,10 +14,11 @@ from inat_dataset_tools.inat_client import (
     RateLimiterFetcher,
     make_client,
 )
+from inat_dataset_tools.sql_pipeline.db import DuckDbSQL
+from inat_dataset_tools.sql_pipeline.db.adapters.duckdb_adapter import DuckDBAdapter
 from pandas.core.api import DataFrame as DataFrame
 
 from ..config import OBSERVATIONS_FIELDS, IngestPhotosParams
-from ..data import DuckDBAdapter, DuckDbSQL
 from ..utils import df_img_to_path
 
 logger = logging.getLogger(__name__)
@@ -93,13 +94,13 @@ class InatDataSynchronizer:
         return ids
 
     def _init_sql_api(self, con):
-        return DuckDbSQL(con, self.sql_dir)
+        return DuckDbSQL(con, Path(self.sql_dir) / "inat")
 
     def _fetch_stage_observations(self, obs_ids: list[int]):
 
         with DuckDBAdapter(self.db_path) as con:
             sql_api = self._init_sql_api(con)
-            sql_api.execute("init", module="inat")
+            sql_api.execute("init")
 
             config = EndpointConfig(
                 "observations",
@@ -114,7 +115,7 @@ class InatDataSynchronizer:
                 client = make_client(config, fetcher, writer)
                 asyncio.run(client.execute([str(obs_id) for obs_id in obs_ids]))
 
-            sql_api.execute("stage_obs_requests", module="inat")
+            sql_api.execute("stage_obs_requests")
 
     def _get_photo_ids(self, obs_ids: list[int]):
 
