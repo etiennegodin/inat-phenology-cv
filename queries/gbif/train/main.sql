@@ -1,7 +1,7 @@
 
 CREATE SCHEMA IF NOT EXISTS train;
 
-CREATE OR REPLACE TABLE train.all AS
+CREATE OR REPLACE TABLE train.candidates AS
 -- observers did not contribute to any test sets
 WITH observers_kept AS(
     SELECT "recordedBy"
@@ -26,19 +26,19 @@ WHERE train_geo_set = 1
     AND "recordedBy" NOT IN ( SELECT * FROM observers_kept);
 
 -- label distribution
-CREATE OR REPLACE VIEW train.all_label_hist AS
-SELECT * FROM histogram(train.all, label, bin_count := 52, technique := 'auto');
+CREATE OR REPLACE VIEW train.candidates_label_hist AS
+SELECT * FROM histogram(train.candidates, label, bin_count := 52, technique := 'auto');
 
-CREATE OR REPLACE TABLE train.all_stats AS
-SELECT * FROM test_set_stats('train.all');
+CREATE OR REPLACE TABLE train.candidates_stats AS
+SELECT * FROM test_set_stats('train.candidates');
 
 
 
-CREATE OR REPLACE TABLE train.all_capped AS
+CREATE OR REPLACE TABLE train.candidates_capped AS
 -- observers did not contribute to any test sets
 WITH params AS(
     SELECT
-    300 as cap
+    50 as cap
 ),
 capped AS (
     SELECT *
@@ -78,15 +78,48 @@ WHERE train_geo_set = 1
     AND "recordedBy" NOT IN ( SELECT * FROM observers_kept);
 
 -- label distribution
-CREATE OR REPLACE VIEW train.all_capped_label_hist AS
-SELECT * FROM histogram(train.all_capped, label, bin_count := 52, technique := 'auto');
+CREATE OR REPLACE VIEW train.candidates_capped_label_hist AS
+SELECT * FROM histogram(train.candidates_capped, label, bin_count := 52, technique := 'auto');
 
-CREATE OR REPLACE TABLE train.all_capped_stats AS
-SELECT * FROM test_set_stats('train.all_capped');
+CREATE OR REPLACE TABLE train.candidates_capped_stats AS
+SELECT * FROM test_set_stats('train.candidates_capped');
 
 
-SELECT
-    split,
-    COUNT(*)
+-- train
+
+CREATE OR REPLACE TABLE train.train AS
+SELECT *
 FROM train.split
-GROUP BY split
+WHERE split = 'train'
+
+CREATE OR REPLACE VIEW train.train_label_hist AS
+SELECT * FROM histogram(train.train, label, bin_count := 52, technique := 'auto');
+
+CREATE OR REPLACE TABLE train.train_stats AS
+SELECT * FROM test_set_stats('train.train');
+
+-- val
+CREATE OR REPLACE TABLE train.val AS
+SELECT *
+FROM train.split
+WHERE split = 'val'
+
+CREATE OR REPLACE VIEW train.val_label_hist AS
+SELECT * FROM histogram(train.val, label, bin_count := 52, technique := 'auto');
+
+CREATE OR REPLACE TABLE train.val_stats AS
+SELECT * FROM test_set_stats('train.val');
+
+
+-- test
+
+CREATE OR REPLACE TABLE train.test AS
+SELECT *
+FROM train.split
+WHERE split = 'test'
+
+CREATE OR REPLACE VIEW train.test_label_hist AS
+SELECT * FROM histogram(train.test, label, bin_count := 52, technique := 'auto');
+
+CREATE OR REPLACE TABLE train.test_stats AS
+SELECT * FROM test_set_stats('train.test');
