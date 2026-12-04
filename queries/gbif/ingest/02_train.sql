@@ -1,5 +1,6 @@
 
 ATTACH '/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/gbif_cv_pheno_raw.duckdb' AS source (READ_ONLY);
+
 ATTACH '/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/gbif_cv_pheno_fetch.duckdb' AS newdb;
 
 
@@ -31,7 +32,7 @@ WITH filtered AS(
             )
 )
 SELECT
-    split_part("identifier", '/', -2) AS photoID,
+    split_part("identifiexecute_asyncer", '/', -2) AS photoID,
     gbifID,
     identifier as "url"
 
@@ -49,18 +50,19 @@ WHERE i."gbifID" = m."gbifID";
 
 -- copy to outside table
 
-CREATE TABLE newdb.main.occurrences AS
+CREATE TABLE newdb.main.to_fetch AS
 SELECT
     photoID,
     url
-FROM "fetch".train LIMIT 10
+FROM "fetch".train LIMIT 10;
 
 
 
 WITH grouped AS(
     SELECT
         gbifID,
-        COUNT(*) as count,
+        COUNT(*DETACH '/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/gbif_cv_pheno_fetch.duckdb' AS newdb;
+) as count,
     FROM ingest.train
     GROUP BY "gbifID"
 )
@@ -68,4 +70,8 @@ WITH grouped AS(
 SELECT * FROM histogram(grouped, count, bin_count := 52, technique := 'auto');
 
 
-SELECT COUNT(DISTINCT())
+
+
+DETACH newdb;
+
+DETACH  source;
