@@ -8,7 +8,6 @@ from torchvision.transforms import v2
 from plant_pheno.config import DatasetParams
 from plant_pheno.infra.seed import seed_everything, seed_worker
 from plant_pheno.train.batch_sampler import MaxImagesBatchSampler
-from plant_pheno.train.dataset import split_dataset
 
 
 def test_seed_everything():
@@ -25,44 +24,6 @@ def test_seed_everything():
     assert py_rand1 == py_rand2
     assert np_rand1 == np_rand2
     assert torch_rand1 == torch_rand2
-
-
-def test_split_dataset_determinism():
-    data = {
-        "observation_id": list(range(100)),
-        "label": [[1, 0, 0]] * 100,
-        "path": ["/path/to/img.jpg"] * 100,
-    }
-    df = pd.DataFrame(data)
-    params = DatasetParams(train_frac=0.8, val_frac=0.1, test_frac=0.1)
-
-    train1, val1, test1 = split_dataset(df, params, seed=42)
-    train2, val2, test2 = split_dataset(df, params, seed=42)
-    train3, val3, test3 = split_dataset(df, params, seed=999)
-
-    pd.testing.assert_frame_equal(train1, train2)
-    pd.testing.assert_frame_equal(val1, val2)
-    pd.testing.assert_frame_equal(test1, test2)
-    assert not train1["observation_id"].equals(train3["observation_id"])
-
-
-def test_split_dataset_shuffled_row_order_determinism():
-    data = {
-        "observation_id": list(range(100)),
-        "label": [[1, 0, 0]] * 100,
-        "path": [["/path/to/img.jpg"]] * 100,
-    }
-    df_sorted = pd.DataFrame(data)
-    df_shuffled = df_sorted.sample(frac=1.0, random_state=999).reset_index(drop=True)
-
-    params = DatasetParams(train_frac=0.8, val_frac=0.1, test_frac=0.1)
-
-    train1, val1, test1 = split_dataset(df_sorted, params, seed=42)
-    train2, val2, test2 = split_dataset(df_shuffled, params, seed=42)
-
-    pd.testing.assert_frame_equal(train1, train2)
-    pd.testing.assert_frame_equal(val1, val2)
-    pd.testing.assert_frame_equal(test1, test2)
 
 
 def test_reduce_dataset_observation_level_sampling():

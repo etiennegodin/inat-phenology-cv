@@ -344,7 +344,7 @@ def val_cmd(cfg: DictConfig):
     pos_weights = get_pos_weights(datasets[0], runtime.dataset_params, device)
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weights, reduction="none")
 
-    eval_metrics, _ = train.evaluate(
+    eval_metrics, _, _ = train.evaluate(
         model=python_model,
         dataloader=val_loader,
         criterion=criterion,
@@ -363,7 +363,7 @@ def val_cmd(cfg: DictConfig):
             model_name=cfg.val.model_name,
             model_version=cfg.val.model_version,
             dataset_path=runtime.paths_params.db_path,
-            dataset_table=runtime.dataset_params.source_table,
+            dataset_table=runtime.dataset_params.val_split,
             seed=cfg.seed,
             is_test_mode=cfg.test,
             metrics=eval_metrics,

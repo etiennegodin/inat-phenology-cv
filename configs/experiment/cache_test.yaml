@@ -1,4 +1,6 @@
 # @package _global_
+test: true
+test_frac: 0.05
 dataset:
   cache:
     enable: True
