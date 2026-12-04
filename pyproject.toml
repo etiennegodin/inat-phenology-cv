@@ -10,14 +10,15 @@ name = "plant_pheno"
 version = "0.0.1"
 description = "Plant phenology classification with transfer learning"
 authors = [{ name="Etienne Godin", email="etiennegodin@duck.com" }]
+requires-python = ">=3.11"
 
 
 # Base dependencies — sufficient for inference
 dependencies = [
-    "torch",
-    "torchvision",
+    "torch>=2.5.1,<2.6",
+    "torchvision>=0.20.1,<0.21",
     "timm",
-    "open-clip-torch",
+    "open-clip-torch==3.3.0",
     "pyyaml",
     "tqdm",
     "sqlparams",
@@ -29,7 +30,7 @@ dependencies = [
 train = [
     "pandas>=2.2,<2.4",
     "matplotlib>=3.10,<3.11",
-    "duckdb>=1.5,<1.6",
+    "duckdb>=2.0.1,<2.1",
     "optuna>=4.8,<4.9",
     "optuna-dashboard",
     "psycopg2-binary",
@@ -43,7 +44,7 @@ train = [
 ]
 
 dev = [
-    "pytorch_pipeline[train]",  # dev includes train
+    "plant_pheno[train]",  # dev includes train
     "pytest",
     "pytest-cov",
     "pytest-dependency",
@@ -61,7 +62,7 @@ torch_pipe = "plant_pheno.cli:main"
 
 [tool.ruff]
 line-length = 88
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 # E: pycodestyle errors, F: Pyflakes, I: isort (imports)

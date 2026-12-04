@@ -5,10 +5,11 @@ channels:
   - conda-forge
   - defaults
 dependencies:
-  - python=3.10
-  - pytorch
-  - torchvision
-  - torchaudio
+  - python=3.11
+  - pytorch=2.5.1
+  - torchvision=0.20.1
+  - torchaudio=2.5.1
+  - pytorch-cuda=12.4
   - pip
   - pip:
     - -e "external/inat_dataset_tools[client,sql]"

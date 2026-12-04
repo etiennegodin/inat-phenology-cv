@@ -75,6 +75,7 @@ pip install -e .
 pip install -e ".[train]"
 ```
 
+Requires Python 3.11 or newer.
 <!-- TODO: add Python version and any required env vars / MLflow server setup. -->
 
 ## Usage
