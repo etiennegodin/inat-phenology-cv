@@ -1,24 +1,21 @@
 
-ATTACH '/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/gbif_cv_pheno_raw.duckdb' AS source (READ_ONLY);
-
-
-CREATE OR REPLACE VIEW ingest.format AS
+CREATE OR REPLACE TABLE eda.multimedia_format AS
 SELECT
     format,
     COUNT(*),
     any_value("identifier"),
     any_value("references")
-FROM source.main.multimedia
+FROM main.multimedia
 GROUP BY format;
 
-CREATE VIEW ingest.identifier AS
+CREATE TABLE eda.multimedia_identifier AS
 WITH iden AS (
 
     SELECT
         gbifID,
         "references",
         split_part("references", '/', 3) AS id,
-    FROM source.main.multimedia
+    FROM main.multimedia
 )
 SELECT
     id,
