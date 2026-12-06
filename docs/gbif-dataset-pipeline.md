@@ -59,9 +59,10 @@ then invoke the normal photo-ingest config:
 
 ```bash
 inat-tools sql features --config configs/gbif_photo_queue_v1.yaml
-inat-tools ingest photos \
+inat-tools ingest \
   --project-dir . \
-  --config datasets/gbif_cv_pheno/ingest_photos_train_config.yaml
+  --config datasets/gbif_cv_pheno/ingest_photos_train_config.yaml \
+  photos
 ```
 
 `main.photo_observations` retains the photo-to-observation relationship,
