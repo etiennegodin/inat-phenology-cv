@@ -41,7 +41,7 @@ WITH counts AS(
     SELECT
         recordedBy,
         COUNT(*) AS obs_count
-    FROM tests.geo4
+    FROM query_table(input_table)
     GROUP BY recordedBy
     ORDER BY obs_count DESC
 )-- top 1% rows
@@ -118,13 +118,14 @@ capped AS (
         SELECT
             c.*,
             caps.cap,
-            random() AS sample_key
+            md5(CAST(c.gbifID AS VARCHAR) || ':' || CAST(caps.cap AS VARCHAR))
+                AS sample_key
         FROM query_table(input_table) AS c
         CROSS JOIN caps
     ) AS sampled
     QUALIFY ROW_NUMBER() OVER (
         PARTITION BY cap, recordedBy
-        ORDER BY sample_key
+        ORDER BY sample_key, gbifID
     ) <= cap
 ),
 counts AS(

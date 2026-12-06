@@ -1,6 +1,3 @@
--- non-commercial set
-
-
 -- main table schema
 CREATE OR REPLACE TABLE staging.candidates
 (
@@ -126,7 +123,7 @@ base AS(
             TRY_CAST(decimalLatitude AS DOUBLE)
             ) AS geom
 
-    FROM source.main.occurrence o
+    FROM sources.gbif_occurrence o
     WHERE o.gbifID IN (SELECT gbifID FROM raw.with_pheno) -- with annotations
     AND o.taxonID IN (SELECT taxonID FROM raw.species_list) --from raw quebec species
     AND NOT EXISTS (SELECT 1 FROM exclusions.occurence e WHERE e.gbifID = o.gbifID)

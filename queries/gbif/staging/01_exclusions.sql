@@ -1,9 +1,3 @@
-
-ATTACH '/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/gbif_cv_pheno_raw.duckdb' AS source (READ_ONLY);
-
-CREATE SCHEMA IF NOT EXISTS exclusions;
-
-
 -- exclusion set
 -- photos over 32
 -- has no coordinate
@@ -40,7 +34,7 @@ SELECT
     o.recordedBy,
     o.eventDate,
     o.license
-FROM source.main.occurrence o
+FROM sources.gbif_occurrence o
 LEFT JOIN raw.photo_per_obs p ON p.gbifID = o.gbifID
 WHERE o.hasCoordinate = 'false'
    OR o.hasGeospatialIssues = 'true'
@@ -49,7 +43,7 @@ WHERE o.hasCoordinate = 'false'
    OR o.taxonRank NOT IN ('SPECIES','SUBSPECIES')
    OR o.recordedBy IS NULL
    OR o.eventDate IS NULL
-   OR o.license IS NULL
+   OR o.license IS NULL;
 
 -- exclusion info
 CREATE OR REPLACE VIEW exclusions.occurence_summary AS

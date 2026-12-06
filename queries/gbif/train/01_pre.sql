@@ -46,13 +46,13 @@ capped AS (
         SELECT
             c.*,
             params.cap,
-            random() AS sample_key
+            md5(CAST(c.gbifID AS VARCHAR)) AS sample_key
         FROM staging.candidates AS c
         CROSS JOIN params
     ) AS sampled
     QUALIFY ROW_NUMBER() OVER (
         PARTITION BY cap, recordedBy
-        ORDER BY sample_key
+        ORDER BY sample_key, gbifID
     ) <= cap
 ),
 observers_kept AS(

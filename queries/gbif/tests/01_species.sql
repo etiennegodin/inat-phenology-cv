@@ -33,7 +33,7 @@ ORDER BY classKey, orderKey, familyKey, genusKey, grouping_level, speciesKey;
 
 CREATE OR REPLACE VIEW tests.genus_candidates AS
 SELECT s.*
-FROM species_breakdown s
+FROM tests.species_breakdown s
 WHERE s.grouping_level = 1
     AND s.genusKey IN (
         SELECT
@@ -44,8 +44,6 @@ WHERE s.grouping_level = 1
     )
 ORDER BY n DESC;
 
-
-COPY tests.genus_candidates TO '/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/genus_candidates_holdout.csv' (FORMAT CSV);
 
 
 

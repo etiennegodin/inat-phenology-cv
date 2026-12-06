@@ -141,6 +141,7 @@ docs/                 # design notes (see below)
 - [Architecture](docs/architecture.md): model design and how the system is organized
 - [Training and tuning](docs/training-and-tuning.md): metrics, stopping, unfreezing, hyperparameter search, label audits
 - [Inference and deployment](docs/inference-and-deployment.md): scoring, validation, persistence
+- [GBIF dataset pipeline](docs/gbif-dataset-pipeline.md): versioned GBIF split manifests, DuckDB staging, and Parquet exports
 - [Lessons learned](docs/lessons-learned.md): what went wrong and what I changed
 - [Project history](docs/project-history.md): how the project got here
 
