@@ -25,7 +25,22 @@ python -m plant_pheno.data.gbif_dataset export \
   --output-dir datasets/gbif_cv_pheno/exports \
   --version v1 \
   --source-id gbif-cv-pheno-v1
+
+
+inat-tools ingest  \
+  --project-dir . \
+  --config configs/ingest_photos_train_config.yaml photos
 ```
+
+```bash
+/home/etienne/miniconda3/envs/inat_cv/bin/python scripts/package_and_upload_hf.py --dataset smoke_300
+```
+
+```bash
+/home/etienne/miniconda3/envs/inat_cv/bin/python scripts/package_and_upload_hf.py --dataset v1
+```
+
+
 
 ### Generate
 
@@ -82,9 +97,9 @@ model evaluation.
 ```bash
 inat-tools sql features --config configs/gbif_smoke_300.yaml
 inat-tools sql features --config configs/gbif_photo_queue_smoke_300.yaml
-inat-tools ingest photos \
+inat-tools ingest  \
   --project-dir . \
-  --config configs/ingest_photos_smoke_300.yaml
+  --config configs/ingest_photos_smoke_300.yaml photos
 ```
 
 The small Parquets are written to `datasets/gbif_cv_pheno/exports/smoke_300/`.

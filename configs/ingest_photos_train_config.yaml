@@ -3,7 +3,7 @@ paths:
   photos_dir: datasets/gbif_cv_pheno/data/train
   features_dir: datasets/gbif_cv_pheno/exports
   query_dir: queries/gbif/inat_ingest
-  extensions: [httpfs, spatial]
+  extensions: [httpfs]
 
 photos:
   source_table: main.to_ingest   # any table/view with item_id + label columns
@@ -13,15 +13,3 @@ photos:
   size: medium
   rate: 300
   concurrency: 50
-
-features:
-  sets:
-    pheno_v1:
-      cutoff_date: "2024-01-01"
-      scraped_at: "2026-03-01"
-      label_window_days: 365
-      score_window_days: 7
-      gap_days: 30
-      val_window_days: 410
-      max_val_size: 30000
-      max_test_size: 100000

@@ -3,7 +3,7 @@ paths:
   photos_dir: datasets/gbif_cv_pheno/photos/smoke_300
   features_dir: datasets/gbif_cv_pheno/exports/smoke_300
   query_dir: queries/gbif/inat_ingest
-  extensions: [httpfs, spatial]
+  extensions: [httpfs]
 
 photos:
   source_table: main.to_ingest
