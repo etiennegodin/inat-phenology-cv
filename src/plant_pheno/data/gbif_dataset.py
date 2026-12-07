@@ -551,7 +551,7 @@ def export_split_parquets(
                 if split in CORE_SPLITS:
                     query = f"""
                         SELECT
-                            s.gbifID AS observation_id,
+                            s.gbifID,
                             p.photo_id,
                             s.label,
                             s.split
@@ -564,7 +564,7 @@ def export_split_parquets(
                 else:
                     query = f"""
                         SELECT
-                            gbifID AS observation_id,
+                            gbifID,
                             label,
                             split
                         FROM dataset.all_splits
@@ -583,7 +583,7 @@ def export_split_parquets(
                 row_count = _assert_query_matches_parquet(con, query, parquet_path)
                 observation_count = con.execute(
                     """
-                    SELECT count(DISTINCT observation_id)
+                    SELECT count(DISTINCT gbifID)
                     FROM read_parquet(?)
                     """,
                     [str(parquet_path)],
@@ -621,7 +621,7 @@ def export_split_parquets(
             photo_query = """
                 SELECT
                     photo_id,
-                    gbifID AS observation_id,
+                    gbifID,
                     split
                 FROM dataset.photo_observations
                 WHERE split IN ('train', 'val', 'test')
