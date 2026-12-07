@@ -1,6 +1,9 @@
 # @package _global_
 env_name: colab
 
+dataset:
+  name: gbif_cv_pheno
+
 model:
   dinov3:
     checkpoint_path: /content/drive/MyDrive/inat-phenology-cv/data/dinov3/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth
