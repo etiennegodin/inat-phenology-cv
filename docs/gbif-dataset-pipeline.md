@@ -30,15 +30,28 @@ python -m plant_pheno.data.gbif_dataset export \
 inat-tools ingest  \
   --project-dir . \
   --config configs/ingest_photos_train_config.yaml photos
+
+python -m plant_pheno.data.gbif_dataset reconcile \
+  --snapshot-dir <snapshot_path-from-export> \
+  --photos-dir datasets/gbif_cv_pheno/photos/train \
+  --output-dir datasets/gbif_cv_pheno/exports \
+  --version v1
+```
+
+```bash
+/home/etienne/miniconda3/envs/inat_cv/bin/python scripts/package_and_upload_hf.py \
+  --dataset v1 \
+  --v1-export-dir <snapshot_path-from-reconcile>
 ```
 
 ```bash
 /home/etienne/miniconda3/envs/inat_cv/bin/python scripts/package_and_upload_hf.py --dataset smoke_300
 ```
 
-```bash
-/home/etienne/miniconda3/envs/inat_cv/bin/python scripts/package_and_upload_hf.py --dataset v1
-```
+Reconciliation writes a new immutable snapshot; use the returned `snapshot_path`
+with `--v1-export-dir`. It keeps photo rows backed by `.jpg` or `.jpeg` files,
+drops observations with no remaining core photos, and copies challenge exports
+unchanged. The parent export and photo tar files are not modified.
 
 
 
@@ -140,6 +153,13 @@ inat-tools ingest \
   --config configs/ingest_photos_train_config.yaml \
   photos
 
+# Reconcile the export to the files now on disk. Use the export command's
+# returned snapshot_path as --snapshot-dir.
+python -m plant_pheno.data.gbif_dataset reconcile \
+  --snapshot-dir <snapshot_path-from-export> \
+  --photos-dir datasets/gbif_cv_pheno/photos/train \
+  --output-dir datasets/gbif_cv_pheno/exports \
+  --version v1
 ```
 
 

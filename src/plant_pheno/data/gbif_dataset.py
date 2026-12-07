@@ -680,6 +680,310 @@ def export_split_parquets(
             shutil.rmtree(temp_dir)
 
 
+def reconcile_export_with_photos(
+    snapshot_dir: str | Path,
+    output_dir: str | Path,
+    version: str,
+    photos_dir: str | Path | None = None,
+) -> dict[str, Any]:
+    """Write a new snapshot containing only photo rows present on disk."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", version):
+        raise ValueError(f"Invalid dataset version: {version!r}")
+
+    snapshot_dir = Path(snapshot_dir).resolve()
+    photos_dir = (
+        Path(photos_dir).resolve()
+        if photos_dir is not None
+        else _default_path("datasets/gbif_cv_pheno/photos/train")
+    )
+    output_dir = Path(output_dir).resolve()
+    if not snapshot_dir.is_dir():
+        raise FileNotFoundError(f"Snapshot directory not found: {snapshot_dir}")
+    if not photos_dir.is_dir():
+        raise FileNotFoundError(f"Photos directory not found: {photos_dir}")
+
+    parent_manifest_path = snapshot_dir / "manifest.json"
+    if not parent_manifest_path.is_file():
+        raise FileNotFoundError(f"Snapshot manifest not found: {parent_manifest_path}")
+    parent_manifest = json.loads(parent_manifest_path.read_text())
+    parent_outputs = parent_manifest.get("outputs")
+    parent_photo_observations = parent_manifest.get("photo_observations")
+    if not isinstance(parent_outputs, dict) or not isinstance(
+        parent_photo_observations, dict
+    ):
+        raise ValueError("Snapshot manifest is missing output metadata.")
+    if any(split not in parent_outputs for split in ALL_SPLITS):
+        raise ValueError("Snapshot manifest is missing split output metadata.")
+
+    required_files = {
+        **{split: f"{split}.parquet" for split in ALL_SPLITS},
+        "photo_observations": "photo_observations.parquet",
+    }
+    for key, filename in required_files.items():
+        parquet_path = snapshot_dir / filename
+        if not parquet_path.is_file():
+            raise FileNotFoundError(f"Snapshot Parquet not found: {parquet_path}")
+        metadata = (
+            parent_outputs[key] if key in ALL_SPLITS else parent_photo_observations
+        )
+        if metadata.get("sha256") != _sha256(parquet_path):
+            raise ValueError(f"Snapshot checksum mismatch: {parquet_path}")
+
+    available_photo_ids = {
+        int(path.stem)
+        for path in photos_dir.iterdir()
+        if path.is_file()
+        and path.suffix.lower() in {".jpg", ".jpeg"}
+        and re.fullmatch(r"[0-9]+", path.stem)
+    }
+    version_dir = output_dir / version
+    version_dir.mkdir(parents=True, exist_ok=True)
+    snapshot_id = (
+        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        + "-"
+        + uuid.uuid4().hex[:8]
+    )
+    snapshot_path = version_dir / snapshot_id
+    temp_dir = Path(tempfile.mkdtemp(prefix=f".{snapshot_id}.", dir=version_dir))
+
+    try:
+        split_metadata: dict[str, Any] = {}
+        output_metadata: dict[str, Any] = {}
+        with duckdb.connect() as con:
+
+            def query_scalar(query: str, parameters: list[str] | None = None) -> Any:
+                row = con.execute(query, parameters or []).fetchone()
+                if row is None:
+                    raise RuntimeError("DuckDB scalar query returned no row.")
+                return row[0]
+
+            con.execute(
+                "CREATE TEMP TABLE available_photo_ids (photo_id BIGINT PRIMARY KEY)"
+            )
+            if available_photo_ids:
+                con.executemany(
+                    "INSERT INTO available_photo_ids VALUES (?)",
+                    [(photo_id,) for photo_id in sorted(available_photo_ids)],
+                )
+            con.execute(
+                """
+                CREATE TEMP TABLE dropped_photo_ids AS
+                SELECT CAST(NULL AS BIGINT) AS photo_id
+                WHERE FALSE
+                """
+            )
+
+            for split in CORE_SPLITS:
+                source_path = snapshot_dir / f"{split}.parquet"
+                output_path = temp_dir / source_path.name
+                source_sql = "read_parquet(?)"
+                kept_rows = query_scalar(
+                    f"""
+                    SELECT count(*)
+                    FROM {source_sql} AS source
+                    WHERE source.photo_id IN (SELECT photo_id FROM available_photo_ids)
+                    """,
+                    [str(source_path)],
+                )
+                if not kept_rows:
+                    raise ValueError(
+                        f"Reconciliation would leave core split '{split}' empty."
+                    )
+                con.execute(
+                    """
+                    INSERT INTO dropped_photo_ids
+                    SELECT DISTINCT photo_id
+                    FROM read_parquet(?)
+                    WHERE photo_id NOT IN (
+                        SELECT photo_id FROM available_photo_ids
+                    )
+                    """,
+                    [str(source_path)],
+                )
+
+                con.execute(
+                    f"""
+                    COPY (
+                        SELECT *
+                        FROM {source_sql} AS source
+                        WHERE source.photo_id IN (
+                            SELECT photo_id FROM available_photo_ids
+                        )
+                    )
+                    TO ? (FORMAT PARQUET, COMPRESSION ZSTD)
+                    """,
+                    [str(source_path), str(output_path)],
+                )
+                rows_before = query_scalar(
+                    f"SELECT count(*) FROM {source_sql}", [str(source_path)]
+                )
+                photos_dropped = query_scalar(
+                    f"""
+                    SELECT count(DISTINCT photo_id)
+                    FROM {source_sql}
+                    WHERE photo_id NOT IN (SELECT photo_id FROM available_photo_ids)
+                    """,
+                    [str(source_path)],
+                )
+                observations_dropped = query_scalar(
+                    f"""
+                    SELECT count(*)
+                    FROM (
+                        SELECT DISTINCT gbifID FROM {source_sql}
+                        EXCEPT
+                        SELECT DISTINCT gbifID FROM read_parquet(?)
+                    )
+                    """,
+                    [str(source_path), str(output_path)],
+                )
+                observations_kept = query_scalar(
+                    "SELECT count(DISTINCT gbifID) FROM read_parquet(?)",
+                    [str(output_path)],
+                )
+                photo_count = query_scalar(
+                    "SELECT count(DISTINCT photo_id) FROM read_parquet(?)",
+                    [str(output_path)],
+                )
+                split_metadata[split] = {
+                    "rows_before": rows_before,
+                    "rows_kept": kept_rows,
+                    "photos_dropped": photos_dropped,
+                    "observations_dropped": observations_dropped,
+                }
+                output_metadata[split] = {
+                    **parent_outputs.get(split, {}),
+                    "file": output_path.name,
+                    "sha256": _sha256(output_path),
+                    "row_count": kept_rows,
+                    "exported_observation_count": observations_kept,
+                    "observations_without_photos": (
+                        parent_outputs.get(split, {}).get(
+                            "partition_observation_count", observations_kept
+                        )
+                        - observations_kept
+                    ),
+                    "photo_count": photo_count,
+                }
+
+            photo_observations_path = snapshot_dir / "photo_observations.parquet"
+            photo_observations_output = temp_dir / photo_observations_path.name
+            photo_rows_before = query_scalar(
+                "SELECT count(*) FROM read_parquet(?)",
+                [str(photo_observations_path)],
+            )
+            con.execute(
+                """
+                INSERT INTO dropped_photo_ids
+                SELECT DISTINCT photo_id
+                FROM read_parquet(?)
+                WHERE photo_id NOT IN (
+                    SELECT photo_id FROM available_photo_ids
+                )
+                """,
+                [str(photo_observations_path)],
+            )
+            con.execute(
+                """
+                COPY (
+                    SELECT *
+                    FROM read_parquet(?) AS source
+                    WHERE source.photo_id IN (
+                        SELECT photo_id FROM available_photo_ids
+                    )
+                )
+                TO ? (FORMAT PARQUET, COMPRESSION ZSTD)
+                """,
+                [str(photo_observations_path), str(photo_observations_output)],
+            )
+            photo_rows_kept = query_scalar(
+                "SELECT count(*) FROM read_parquet(?)",
+                [str(photo_observations_output)],
+            )
+            photo_count = query_scalar(
+                "SELECT count(DISTINCT photo_id) FROM read_parquet(?)",
+                [str(photo_observations_output)],
+            )
+            photo_observations_metadata = {
+                **parent_photo_observations,
+                "file": photo_observations_output.name,
+                "sha256": _sha256(photo_observations_output),
+                "row_count": photo_rows_kept,
+                "unique_photo_count": photo_count,
+            }
+
+            dropped_ids_path = temp_dir / "dropped_photo_ids.parquet"
+            con.execute(
+                """
+                COPY (
+                    SELECT DISTINCT photo_id FROM dropped_photo_ids
+                    ORDER BY photo_id
+                )
+                TO ? (FORMAT PARQUET, COMPRESSION ZSTD)
+                """,
+                [str(dropped_ids_path)],
+            )
+            dropped_id_count = query_scalar(
+                "SELECT count(*) FROM read_parquet(?)", [str(dropped_ids_path)]
+            )
+            photo_observations_dropped = query_scalar(
+                """
+                SELECT count(DISTINCT photo_id)
+                FROM read_parquet(?)
+                WHERE photo_id NOT IN (
+                    SELECT photo_id FROM available_photo_ids
+                )
+                """,
+                [str(photo_observations_path)],
+            )
+
+        for split in CHALLENGE_SPLITS:
+            shutil.copyfile(
+                snapshot_dir / f"{split}.parquet",
+                temp_dir / f"{split}.parquet",
+            )
+
+        manifest = {
+            **parent_manifest,
+            "dataset_version": version,
+            "snapshot_id": snapshot_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "snapshot_path": f"{version}/{snapshot_id}",
+            "outputs": {
+                **parent_manifest.get("outputs", {}),
+                **output_metadata,
+            },
+            "photo_observations": photo_observations_metadata,
+            "dropped_photo_ids": {
+                "file": dropped_ids_path.name,
+                "sha256": _sha256(dropped_ids_path),
+                "row_count": dropped_id_count,
+            },
+            "reconciliation": {
+                "parent_snapshot": {
+                    "path": _provenance_path(snapshot_dir),
+                    "manifest_sha256": _sha256(parent_manifest_path),
+                },
+                "photos_dir": _provenance_path(photos_dir),
+                "available_photo_count": len(available_photo_ids),
+                "splits": split_metadata,
+                "photo_observations": {
+                    "rows_before": photo_rows_before,
+                    "rows_kept": photo_rows_kept,
+                    "photos_dropped": photo_observations_dropped,
+                },
+            },
+        }
+        (temp_dir / "manifest.json").write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n"
+        )
+        os.replace(temp_dir, snapshot_path)
+        manifest["snapshot_path"] = str(snapshot_path)
+        return manifest
+    finally:
+        if temp_dir.exists():
+            shutil.rmtree(temp_dir)
+
+
 def _default_path(relative_path: str) -> Path:
     return PROJECT_ROOT / relative_path
 
@@ -735,6 +1039,22 @@ def main() -> None:
     export_parser.add_argument("--version", required=True)
     export_parser.add_argument("--source-id")
 
+    reconcile_parser = subparsers.add_parser(
+        "reconcile", help="Filter an export snapshot to photos present on disk."
+    )
+    reconcile_parser.add_argument("--snapshot-dir", type=Path, required=True)
+    reconcile_parser.add_argument(
+        "--photos-dir",
+        type=Path,
+        default=_default_path("datasets/gbif_cv_pheno/photos/train"),
+    )
+    reconcile_parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=_default_path("datasets/gbif_cv_pheno/exports"),
+    )
+    reconcile_parser.add_argument("--version", required=True)
+
     args = parser.parse_args()
     if args.command == "freeze":
         result = freeze_split_manifest(
@@ -744,13 +1064,20 @@ def main() -> None:
         result = generate_split_manifest(
             args.db, args.manifest, args.source_id, args.overwrite
         )
-    else:
+    elif args.command == "export":
         result = export_split_parquets(
             args.db,
             args.manifest,
             args.output_dir,
             args.version,
             args.source_id,
+        )
+    else:
+        result = reconcile_export_with_photos(
+            args.snapshot_dir,
+            args.output_dir,
+            args.version,
+            args.photos_dir,
         )
     print(json.dumps(result, indent=2, sort_keys=True))
 

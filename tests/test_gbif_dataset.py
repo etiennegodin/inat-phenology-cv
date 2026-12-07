@@ -11,6 +11,7 @@ from plant_pheno.data.gbif_dataset import (
     export_split_parquets,
     freeze_split_manifest,
     generate_split_manifest,
+    reconcile_export_with_photos,
 )
 
 
@@ -277,6 +278,173 @@ def test_versioned_exports_match_working_database_partitions(tmp_path: Path):
             [str(snapshot / "train.parquet")],
         ).fetchall()
     assert train_rows == [(1, 501), (1, 502), (2, 501)]
+
+
+def _create_export_snapshot(snapshot_dir: Path) -> None:
+    snapshot_dir.mkdir(parents=True)
+    with duckdb.connect() as con:
+        split_rows = {
+            "train": [
+                (1, 101, [1, 0], "train"),
+                (1, 102, [1, 0], "train"),
+                (2, 103, [0, 1], "train"),
+            ],
+            "val": [
+                (3, 201, [1, 0], "val"),
+                (4, 202, [0, 1], "val"),
+            ],
+            "test": [(5, 301, [1, 1], "test")],
+        }
+        for split, rows in split_rows.items():
+            con.execute(
+                """
+                CREATE OR REPLACE TABLE split_data (
+                    gbifID BIGINT,
+                    photo_id BIGINT,
+                    label INTEGER[],
+                    split VARCHAR
+                )
+                """
+            )
+            con.executemany("INSERT INTO split_data VALUES (?, ?, ?, ?)", rows)
+            path = snapshot_dir / f"{split}.parquet"
+            con.execute("COPY split_data TO ? (FORMAT PARQUET)", [str(path)])
+
+        for split in ALL_SPLITS[3:]:
+            con.execute(
+                """
+                CREATE OR REPLACE TABLE challenge_data (
+                    gbifID BIGINT,
+                    label INTEGER[],
+                    split VARCHAR
+                )
+                """
+            )
+            con.execute("INSERT INTO challenge_data VALUES (10, [1, 0], ?)", [split])
+            con.execute(
+                "COPY challenge_data TO ? (FORMAT PARQUET)",
+                [str(snapshot_dir / f"{split}.parquet")],
+            )
+
+        con.execute(
+            """
+            CREATE TABLE photo_observations (
+                photo_id BIGINT,
+                gbifID BIGINT,
+                split VARCHAR
+            )
+            """
+        )
+        con.executemany(
+            "INSERT INTO photo_observations VALUES (?, ?, ?)",
+            [
+                (101, 1, "train"),
+                (102, 1, "train"),
+                (103, 2, "train"),
+                (201, 3, "val"),
+                (202, 4, "val"),
+                (301, 5, "test"),
+            ],
+        )
+        con.execute(
+            "COPY photo_observations TO ? (FORMAT PARQUET)",
+            [str(snapshot_dir / "photo_observations.parquet")],
+        )
+
+    outputs = {}
+    for split in ALL_SPLITS:
+        parquet_path = snapshot_dir / f"{split}.parquet"
+        outputs[split] = {
+            "file": parquet_path.name,
+            "sha256": hashlib.sha256(parquet_path.read_bytes()).hexdigest(),
+            "row_count": len(split_rows[split]) if split in split_rows else 1,
+        }
+    photo_path = snapshot_dir / "photo_observations.parquet"
+    (snapshot_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "dataset_version": "v1",
+                "snapshot_id": "parent",
+                "outputs": outputs,
+                "photo_observations": {
+                    "file": photo_path.name,
+                    "sha256": hashlib.sha256(photo_path.read_bytes()).hexdigest(),
+                    "row_count": 6,
+                },
+            }
+        )
+    )
+
+
+def test_reconcile_export_filters_missing_photos_and_preserves_parent(
+    tmp_path: Path,
+):
+    parent = tmp_path / "parent"
+    _create_export_snapshot(parent)
+    parent_files = {path.name: path.read_bytes() for path in parent.iterdir()}
+    challenge_files = {
+        split: (parent / f"{split}.parquet").read_bytes() for split in ALL_SPLITS[3:]
+    }
+
+    photos_dir = tmp_path / "photos"
+    photos_dir.mkdir()
+    for name in ("101.jpg", "103.jpeg", "201.jpg", "301.jpeg", "not-an-id.jpg"):
+        (photos_dir / name).touch()
+
+    result = reconcile_export_with_photos(
+        parent,
+        tmp_path / "exports",
+        version="v1",
+        photos_dir=photos_dir,
+    )
+    snapshot = Path(result["snapshot_path"])
+
+    with duckdb.connect() as con:
+        train_rows = con.execute(
+            "SELECT gbifID, photo_id FROM read_parquet(?) ORDER BY gbifID, photo_id",
+            [str(snapshot / "train.parquet")],
+        ).fetchall()
+        val_rows = con.execute(
+            "SELECT gbifID, photo_id FROM read_parquet(?) ORDER BY gbifID, photo_id",
+            [str(snapshot / "val.parquet")],
+        ).fetchall()
+        dropped_ids = con.execute(
+            "SELECT photo_id FROM read_parquet(?) ORDER BY photo_id",
+            [str(snapshot / "dropped_photo_ids.parquet")],
+        ).fetchall()
+
+    assert train_rows == [(1, 101), (2, 103)]
+    assert val_rows == [(3, 201)]
+    assert dropped_ids == [(102,), (202,)]
+    assert result["reconciliation"]["splits"]["train"] == {
+        "rows_before": 3,
+        "rows_kept": 2,
+        "photos_dropped": 1,
+        "observations_dropped": 0,
+    }
+    assert result["reconciliation"]["splits"]["val"]["observations_dropped"] == 1
+    assert result["photo_observations"]["row_count"] == 4
+    assert {path.name: path.read_bytes() for path in parent.iterdir()} == parent_files
+    assert {
+        split: (snapshot / f"{split}.parquet").read_bytes() for split in challenge_files
+    } == challenge_files
+
+
+def test_reconcile_export_refuses_to_empty_a_core_split(tmp_path: Path):
+    parent = tmp_path / "parent"
+    _create_export_snapshot(parent)
+    photos_dir = tmp_path / "photos"
+    photos_dir.mkdir()
+    for name in ("201.jpg", "301.jpg"):
+        (photos_dir / name).touch()
+
+    with pytest.raises(ValueError, match="core split 'train' empty"):
+        reconcile_export_with_photos(
+            parent,
+            tmp_path / "exports",
+            version="v1",
+            photos_dir=photos_dir,
+        )
 
 
 def test_photo_queue_sync_keeps_relation_but_deduplicates_ingest_ids(
