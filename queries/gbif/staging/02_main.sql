@@ -191,3 +191,9 @@ CREATE OR REPLACE TABLE staging.observers(
     geo_set_4 BOOL,
     species_set BOOL
 );
+
+
+-- Merge few labels
+UPDATE staging.candidates
+SET label = [0, 0, 1]
+WHERE label = [0, 1, 1];

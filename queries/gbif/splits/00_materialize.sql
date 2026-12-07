@@ -56,3 +56,12 @@ WHERE s.split IN ('train', 'val', 'test')
   AND m.format IN ('image/jpeg', 'image/png')
   AND split_part(m."references", '/', 3) = 'www.inaturalist.org'
   AND TRY_CAST(split_part(m.identifier, '/', -2) AS BIGINT) IS NOT NULL;
+
+
+
+CREATE OR REPLACE VIEW dataset.train_label_hist AS
+WITH train_set AS(
+
+    SELECT * FROM dataset.all_splits WHERE split IN ('train', 'val', 'test')
+)
+SELECT * FROM histogram(train_set, label, bin_count := 52, technique := 'auto');
