@@ -4,6 +4,7 @@ from pathlib import Path
 
 import duckdb
 import pytest
+from inat_dataset_tools.sql_pipeline import SQLPipelineRunner, load_pipeline_config
 
 from plant_pheno.data.gbif_dataset import (
     ALL_SPLITS,
@@ -233,7 +234,7 @@ def test_versioned_exports_match_working_database_partitions(tmp_path: Path):
         con.execute(
             """
             CREATE TABLE dataset.photo_observations (
-                photoID BIGINT,
+                photo_id BIGINT,
                 gbifID BIGINT,
                 split VARCHAR
             )
@@ -291,7 +292,7 @@ def test_photo_queue_sync_keeps_relation_but_deduplicates_ingest_ids(
         con.execute(
             """
             CREATE TABLE sources.core_photo_observations (
-                photoID BIGINT,
+                photo_id BIGINT,
                 gbifID BIGINT,
                 split VARCHAR
             )
@@ -308,7 +309,7 @@ def test_photo_queue_sync_keeps_relation_but_deduplicates_ingest_ids(
         )
         con.execute(sql_path.read_text())
         queue = con.execute(
-            "SELECT photoID FROM main.to_ingest ORDER BY photoID"
+            "SELECT photo_id FROM main.to_ingest ORDER BY photo_id"
         ).fetchall()
         mapping_count = con.execute(
             "SELECT count(*) FROM main.photo_observations"
@@ -406,9 +407,9 @@ def test_split_sql_materializes_memberships_and_photo_links():
         ).fetchall()
         photo_links = con.execute(
             """
-            SELECT photoID, gbifID, split
+            SELECT photo_id, gbifID, split
             FROM dataset.photo_observations
-            ORDER BY gbifID, photoID
+            ORDER BY gbifID, photo_id
             """
         ).fetchall()
 
@@ -453,3 +454,96 @@ def test_gbif_macros_load_after_candidates_before_challenge_tables():
 
     assert result == [("obs-1", 1)]
     assert challenge_table_exists == 0
+
+
+def test_smoke_pipeline_config_exports_300_training_observations(tmp_path: Path):
+    source_db = tmp_path / "source.duckdb"
+    with duckdb.connect(str(source_db)) as con:
+        con.execute("CREATE SCHEMA dataset")
+        con.execute(
+            """
+            CREATE TABLE dataset.all_splits (
+                gbifID BIGINT,
+                label INTEGER[],
+                split VARCHAR
+            )
+            """
+        )
+        con.execute(
+            """
+            CREATE TABLE dataset.photo_observations (
+                photo_id BIGINT,
+                gbifID BIGINT,
+                split VARCHAR
+            )
+            """
+        )
+        con.executemany(
+            "INSERT INTO dataset.all_splits VALUES (?, ?, 'train')",
+            [(gbif_id, [gbif_id % 2, 0, 1]) for gbif_id in range(1, 306)],
+        )
+        con.executemany(
+            "INSERT INTO dataset.photo_observations VALUES (?, ?, 'train')",
+            [(10000 + gbif_id, gbif_id) for gbif_id in range(1, 306)],
+        )
+
+    export_dir = tmp_path / "exports"
+    config_path = tmp_path / "smoke.yaml"
+    config_path.write_text(
+        f"""
+db_path: {tmp_path / "smoke.duckdb"}
+lineage: false
+params:
+  sample_size: 300
+  train_size: 240
+  val_size: 30
+sources:
+  - name: smoke_candidates
+    path: {source_db}
+    kind: duckdb
+    table: dataset.all_splits
+  - name: core_photo_observations
+    path: {source_db}
+    kind: duckdb
+    table: dataset.photo_observations
+features:
+  dir: {Path(__file__).resolve().parents[1] / "queries/gbif/smoke"}
+  steps:
+    - 00_schema
+    - 00_materialize
+    - 02_export_views
+exports:
+  - source: smoke_data.train
+    path: {export_dir / "train.parquet"}
+    format: parquet
+  - source: smoke_data.val
+    path: {export_dir / "val.parquet"}
+    format: parquet
+  - source: smoke_data.test
+    path: {export_dir / "test.parquet"}
+    format: parquet
+  - source: "SELECT observation_id, label, split FROM smoke_data.observations"
+    path: {export_dir / "observations.parquet"}
+    format: parquet
+"""
+    )
+
+    SQLPipelineRunner(load_pipeline_config(config_path)).run_features()
+
+    with duckdb.connect() as con:
+        split_counts = con.execute(
+            """
+            SELECT split, count(DISTINCT observation_id)
+            FROM read_parquet(?)
+            GROUP BY split
+            ORDER BY split
+            """,
+            [str(export_dir / "observations.parquet")],
+        ).fetchall()
+        train_rows = con.execute(
+            "SELECT count(*) FROM read_parquet(?)",
+            [str(export_dir / "train.parquet")],
+        ).fetchone()[0]
+
+    assert split_counts == [("test", 30), ("train", 240), ("val", 30)]
+    assert train_rows == 240

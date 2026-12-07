@@ -9,14 +9,14 @@ CREATE SCHEMA IF NOT EXISTS "fetch";
 -- table with photo per row from train set
 
 CREATE OR REPLACE TABLE "fetch".train (
-    photoID BIGINT PRIMARY KEY,
+    photo_id BIGINT PRIMARY KEY,
     gbifID BIGINT,
     split VARCHAR,
     "url" VARCHAR
 );
 
 INSERT INTO "fetch".train (
-    photoID,
+    photo_id,
     gbifID,
     "url"
 )
@@ -33,13 +33,13 @@ WITH filtered AS(
 
 )
 SELECT
-    DISTINCT(split_part("identifier", '/', -2)) AS photoID,
+    DISTINCT(split_part("identifier", '/', -2)) AS photo_id,
     gbifID,
     identifier as "url"
 
 FROM filtered
 ORDER BY "gbifID"
-ON CONFLICT (photoID) DO NOTHING;
+ON CONFLICT (photo_id) DO NOTHING;
 
 
 -- ADD SPLIT
@@ -53,7 +53,7 @@ WHERE i."gbifID" = m."gbifID";
 
 CREATE OR REPLACE TABLE train_db.main.to_ingest AS
 SELECT
-    photoID,
+    photo_id,
     gbifID,
     url
 FROM "fetch".train;

@@ -552,7 +552,7 @@ def export_split_parquets(
                     query = f"""
                         SELECT
                             s.gbifID AS observation_id,
-                            p.photoID AS photo_id,
+                            p.photo_id,
                             s.label,
                             s.split
                         FROM dataset.all_splits AS s
@@ -620,7 +620,7 @@ def export_split_parquets(
 
             photo_query = """
                 SELECT
-                    photoID AS photo_id,
+                    photo_id,
                     gbifID AS observation_id,
                     split
                 FROM dataset.photo_observations

@@ -8,14 +8,14 @@ ATTACH '/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/infra_te
 -- train table with small subset of trai to test colab
 
 CREATE OR REPLACE TABLE "fetch".infra_test (
-    photoID BIGINT PRIMARY KEY,
+    photo_id BIGINT PRIMARY KEY,
     gbifID BIGINT,
     split VARCHAR,
     "url" VARCHAR
 );
 
 INSERT INTO "fetch".infra_test (
-    photoID,
+    photo_id,
     gbifID,
     "url"
 )
@@ -32,13 +32,13 @@ WITH filtered AS(
 
 )
 SELECT
-    DISTINCT(split_part("identifier", '/', -2)) AS photoID,
+    DISTINCT(split_part("identifier", '/', -2)) AS photo_id,
     gbifID,
     identifier as "url"
 
 FROM filtered
 ORDER BY "gbifID"
-ON CONFLICT (photoID) DO NOTHING;
+ON CONFLICT (photo_id) DO NOTHING;
 
 
 -- ADD SPLIT
@@ -52,7 +52,7 @@ WHERE i."gbifID" = m."gbifID";
 
 CREATE OR REPLACE TABLE infra_test_db.main.to_ingest AS
 SELECT
-    photoID,
+    photo_id,
     "gbifID",
     url
 FROM "fetch".infra_test;
