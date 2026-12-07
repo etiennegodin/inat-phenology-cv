@@ -237,10 +237,18 @@ def reduce_dataset(
 
 def build_full_dataset(
     configs: Config, transforms: tuple[Compose, Compose], seed: int = 42
-):
-    """Build a streaming dataset for embedding-cache generation."""
+) -> list[tuple[int, UncachedPhenologyDataset]]:
+    """Build split-aware streaming datasets for embedding-cache generation.
 
-    train_df, _ = _prepare_build_dataset(configs, configs.dataset_params.train_split)
+    Returns ``[(view_idx, dataset), ...]``:
+    - ``val`` and ``test`` splits always use deterministic ``val_transform`` (1 view).
+    - ``train`` uses ``val_transform`` when ``cache_views <= 1``, or
+      ``cache_views`` augmented passes with ``train_transform``
+      when ``cache_views > 1``.
+    """
+    train_df, _ = _prepare_build_dataset(
+        configs, configs.dataset_params.train_split, cache_images=False
+    )
 
     if getattr(configs, "test", False):
         train_df = reduce_dataset(
@@ -250,16 +258,37 @@ def build_full_dataset(
             seed=seed,
         )
 
-    val_df, _ = _prepare_build_dataset(configs, configs.dataset_params.val_split)
-    test_df, _ = _prepare_build_dataset(configs, configs.dataset_params.test_split)
+    val_df, _ = _prepare_build_dataset(
+        configs, configs.dataset_params.val_split, cache_images=False
+    )
+    test_df, _ = _prepare_build_dataset(
+        configs, configs.dataset_params.test_split, cache_images=False
+    )
 
-    df = pd.concat([train_df, val_df, test_df], ignore_index=True)
+    train_transform, val_transform = transforms
+    cache_views = max(1, int(getattr(configs.dataset_params.cache, "cache_views", 1)))
 
-    train_transform, _ = transforms
+    if cache_views == 1:
+        det_df = pd.concat([train_df, val_df, test_df], ignore_index=True)
+        return [
+            (0, UncachedPhenologyDataset(det_df, val_transform, configs.dataset_params))
+        ]
 
-    full_set = UncachedPhenologyDataset(df, train_transform, configs.dataset_params)
-    logger.debug(f"Dataset type : {type(full_set)}")
-    return full_set
+    view_datasets: list[tuple[int, UncachedPhenologyDataset]] = [
+        (v, UncachedPhenologyDataset(train_df, train_transform, configs.dataset_params))
+        for v in range(cache_views)
+    ]
+    val_test_df = pd.concat([val_df, test_df], ignore_index=True)
+    if not val_test_df.empty:
+        view_datasets.append(
+            (
+                0,
+                UncachedPhenologyDataset(
+                    val_test_df, val_transform, configs.dataset_params
+                ),
+            )
+        )
+    return view_datasets
 
 
 def build_datasets(

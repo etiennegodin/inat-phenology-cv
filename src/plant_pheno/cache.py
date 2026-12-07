@@ -454,6 +454,31 @@ def _resolve_schema(
     )
 
 
+def _encode_batch(
+    backbone,
+    stacked: torch.Tensor,
+    device: torch.device,
+    *,
+    n_blocks: int | None,
+    cache_to_layer: int,
+    use_patches: bool,
+) -> torch.Tensor:
+    def _run() -> torch.Tensor:
+        if cache_to_layer > 0:
+            assert n_blocks is not None
+            return backbone.encode_intermediate_tokens(stacked, n_blocks=n_blocks)
+        if use_patches:
+            return backbone.encode_patches(stacked, n_blocks=n_blocks)
+        return backbone.encode(stacked, n_blocks=n_blocks)
+
+    if device.type == "cuda":
+        with autocast_mode.autocast(device_type=device.type, dtype=dtype):
+            embeddings = _run()
+            torch.cuda.synchronize()
+            return embeddings
+    return _run()
+
+
 def execute(
     configs: Config,
     model_params: ModelParams,
@@ -496,99 +521,85 @@ def execute(
             f"but backbone '{model_params.backbone}' does not support it."
         )
 
-    dataset = build_full_dataset(configs, transforms, seed=seed)
-    generator = torch.Generator().manual_seed(seed)
+    dataset_or_views = build_full_dataset(configs, transforms, seed=seed)
+    view_datasets = (
+        dataset_or_views
+        if isinstance(dataset_or_views, list)
+        else [(0, dataset_or_views)]
+    )
+
     dataloader_params = replace(
         configs.dataloaders_params,
         num_workers=0,
         persistent_workers=False,
-    )
-    dataloader = build_single_dataloader(
-        params=dataloader_params,
-        dataset=dataset,
-        generator=generator,
-        shuffle=False,
-        seed=seed,
     )
 
     logger.info(
         f"Caching '{cache_schema.model_kind}' embeddings for "
         f"'{cache_schema.model_backbone}' "
         f"(n_blocks={n_blocks if n_blocks is not None else 'full'}, "
-        f"key={cache_schema.cache_key}) → {base_path}"
+        f"views={cache_schema.views}, key={cache_schema.cache_key}) → {base_path}"
     )
 
     shard_max_bytes = getattr(cache_params, "shard_max_bytes", 2 * 1024**3)
-    pbar = tqdm(
-        dataloader,
-        desc="Caching  ",
-        leave=False,
-        dynamic_ncols=True,
-    )
     with ShardedMemmapWriter(
         base_path,
         schema=cache_schema,
         shard_max_bytes=shard_max_bytes,
     ) as writer:
         with torch.no_grad():
-            for images, _, obs_ids in pbar:
-                # Skip batches where all observations are already cached for view 0
-                pending_indices = [
-                    i
-                    for i, obs_id in enumerate(obs_ids)
-                    if (int(obs_id), 0) not in writer.existing_keys
-                ]
-                if not pending_indices:
-                    continue
+            for view_idx, ds in view_datasets:
+                generator = torch.Generator().manual_seed(seed + view_idx)
+                dataloader = build_single_dataloader(
+                    params=dataloader_params,
+                    dataset=ds,
+                    generator=generator,
+                    shuffle=False,
+                    seed=seed + view_idx,
+                )
+                pbar = tqdm(
+                    dataloader,
+                    desc=f"Caching v{view_idx}",
+                    leave=False,
+                    dynamic_ncols=True,
+                )
+                for images, _, obs_ids in pbar:
+                    pending_indices = [
+                        i
+                        for i, obs_id in enumerate(obs_ids)
+                        if (int(obs_id), view_idx) not in writer.existing_keys
+                    ]
+                    if not pending_indices:
+                        continue
 
-                pending_images = [images[i] for i in pending_indices]
-                pending_obs_ids = [int(obs_ids[i]) for i in pending_indices]
+                    pending_images = [images[i] for i in pending_indices]
+                    pending_obs_ids = [int(obs_ids[i]) for i in pending_indices]
 
-                with cuda_cleanup():
-                    device_images = [t.to(device) for t in pending_images]
-                    stacked = torch.cat(device_images)
-                    t0 = time.perf_counter()
+                    with cuda_cleanup():
+                        device_images = [t.to(device) for t in pending_images]
+                        stacked = torch.cat(device_images)
+                        t0 = time.perf_counter()
 
-                    if device.type == "cuda":
-                        with autocast_mode.autocast(
-                            device_type=device.type, dtype=dtype
-                        ):
-                            if cache_params.cache_to_layer > 0:
-                                assert n_blocks is not None
-                                embeddings = backbone.encode_intermediate_tokens(
-                                    stacked, n_blocks=n_blocks
-                                )
-                            elif use_patches:
-                                embeddings = backbone.encode_patches(
-                                    stacked, n_blocks=n_blocks
-                                )
-                            else:
-                                embeddings = backbone.encode(stacked, n_blocks=n_blocks)
-                            torch.cuda.synchronize()
-                    else:
-                        if cache_params.cache_to_layer > 0:
-                            assert n_blocks is not None
-                            embeddings = backbone.encode_intermediate_tokens(
-                                stacked, n_blocks=n_blocks
-                            )
-                        elif use_patches:
-                            embeddings = backbone.encode_patches(
-                                stacked, n_blocks=n_blocks
-                            )
-                        else:
-                            embeddings = backbone.encode(stacked, n_blocks=n_blocks)
-                    t1 = time.perf_counter()
+                        embeddings = _encode_batch(
+                            backbone,
+                            stacked,
+                            device,
+                            n_blocks=n_blocks,
+                            cache_to_layer=cache_params.cache_to_layer,
+                            use_patches=use_patches,
+                        )
+                        t1 = time.perf_counter()
 
-                    bag_sizes = [t.size(0) for t in device_images]
-                    per_obs = torch.split(
-                        embeddings.to(device="cpu", dtype=dtype), bag_sizes
-                    )
-                    for obs_id, emb in zip(pending_obs_ids, per_obs):
-                        writer.append(obs_id=obs_id, view_idx=0, tensor=emb)
+                        bag_sizes = [t.size(0) for t in device_images]
+                        per_obs = torch.split(
+                            embeddings.to(device="cpu", dtype=dtype), bag_sizes
+                        )
+                        for obs_id, emb in zip(pending_obs_ids, per_obs):
+                            writer.append(obs_id=obs_id, view_idx=view_idx, tensor=emb)
 
-                    t2 = time.perf_counter()
-                    logger.debug(f"compute {t1 - t0:.1f}s  write {t2 - t1:.1f}s")
-                    del device_images, stacked, embeddings, per_obs
+                        t2 = time.perf_counter()
+                        logger.debug(f"compute {t1 - t0:.1f}s  write {t2 - t1:.1f}s")
+                        del device_images, stacked, embeddings, per_obs
 
         writer.finalize()
 
