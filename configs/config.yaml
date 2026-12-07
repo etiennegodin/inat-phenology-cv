@@ -25,7 +25,7 @@ dataset:
   train_split : train.parquet
   val_split : val.parquet
   test_split : test.parquet
-  idx_col: observation_id
+  idx_col: gbifID
   photo_idx_col: photo_id
   label_col: label
   testing_frac: 1.0

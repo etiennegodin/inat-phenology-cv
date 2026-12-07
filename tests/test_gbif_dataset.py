@@ -270,9 +270,9 @@ def test_versioned_exports_match_working_database_partitions(tmp_path: Path):
     with duckdb.connect() as con:
         train_rows = con.execute(
             """
-            SELECT observation_id, photo_id
+            SELECT gbifID, photo_id
             FROM read_parquet(?)
-            ORDER BY observation_id, photo_id
+            ORDER BY gbifID, photo_id
             """,
             [str(snapshot / "train.parquet")],
         ).fetchall()
@@ -522,7 +522,7 @@ exports:
   - source: smoke_data.test
     path: {export_dir / "test.parquet"}
     format: parquet
-  - source: "SELECT observation_id, label, split FROM smoke_data.observations"
+  - source: "SELECT gbifID, label, split FROM smoke_data.observations"
     path: {export_dir / "observations.parquet"}
     format: parquet
 """
@@ -533,7 +533,7 @@ exports:
     with duckdb.connect() as con:
         split_counts = con.execute(
             """
-            SELECT split, count(DISTINCT observation_id)
+            SELECT split, count(DISTINCT gbifID)
             FROM read_parquet(?)
             GROUP BY split
             ORDER BY split
