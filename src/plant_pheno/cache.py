@@ -124,7 +124,7 @@ class CachedEmbeddingSchema:
     dataset_manifest_hash: str
     schema_version: str = CACHE_SCHEMA_VERSION
     cache_key: str = field(init=False)
-    cache_dir: Path = field(init=False)
+    cache_dir: Path | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
         key_payload = {
@@ -205,7 +205,7 @@ class CachedEmbeddingSchema:
     ) -> dict[str, Any]:
         return {
             **asdict(self),
-            "cache_dir": str(self.cache_dir) if hasattr(self, "cache_dir") else None,
+            "cache_dir": str(self.cache_dir) if self.cache_dir is not None else None,
             "token_shape": token_shape,
             "shard_max_bytes": shard_max_bytes,
             "num_shards": num_shards,
