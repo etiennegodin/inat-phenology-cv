@@ -343,6 +343,7 @@ class CacheParams:
     force_recache: bool = False
     cache_to_layer: int = 0
     cache_views: int = 1
+    shard_max_bytes: int = 2 * 1024**3
 
 
 @dataclass
@@ -354,6 +355,7 @@ class DatasetParams:
     photo_idx_col: str = "photo_id"
     label_col: str = "label"
     testing_frac: float = 1.0
+    name: str | None = None
     cache: CacheParams = field(default_factory=CacheParams)
 
     def __post_init__(self):

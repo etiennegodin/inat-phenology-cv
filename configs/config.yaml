@@ -21,6 +21,7 @@ defaults:
 
 # Shared dataset schema (not machine-specific)
 dataset:
+  name: null
   train_split : train.parquet
   val_split : val.parquet
   test_split : test.parquet
@@ -33,6 +34,7 @@ dataset:
     force_recache: False
     cache_to_layer: 0
     cache_views: 1
+    shard_max_bytes: 2147483648
 
 seed: 42
 test: false
