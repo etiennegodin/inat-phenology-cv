@@ -1,0 +1,16 @@
+paths:
+  db_path: datasets/gbif_cv_pheno/smoke_300_photos.duckdb
+  photos_dir: datasets/gbif_cv_pheno/photos_smoke_300
+  features_dir: datasets/gbif_cv_pheno/exports/smoke_300
+  query_dir: queries/gbif/inat_ingest
+  extensions: [httpfs, spatial]
+
+photos:
+  source_table: main.to_ingest
+  target_table: main.ingested_photos
+  item_id: photo_id
+  label: None
+  extension: jpg
+  size: medium
+  rate: 300
+  concurrency: 10

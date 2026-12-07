@@ -1,0 +1,11 @@
+db_path: ../datasets/gbif_cv_pheno/smoke_300_photos.duckdb
+lineage: false
+sources:
+  - name: core_photo_observations
+    path: ../datasets/gbif_cv_pheno/smoke_300.duckdb
+    kind: duckdb
+    table: smoke_data.photo_observations
+features:
+  dir: ../queries/gbif/ingest
+  steps:
+    - 03_sync_photo_queue

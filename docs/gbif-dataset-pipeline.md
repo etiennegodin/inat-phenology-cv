@@ -61,7 +61,7 @@ then invoke the normal photo-ingest config:
 inat-tools sql features --config configs/gbif_photo_queue_v1.yaml
 inat-tools ingest \
   --project-dir . \
-  --config datasets/gbif_cv_pheno/ingest_photos_train_config.yaml \
+  --config configs/ingest_photos_train_config.yaml \
   photos
 ```
 
@@ -70,6 +70,29 @@ including one photo linked to multiple observations. `main.to_ingest` contains
 distinct photo IDs from only `train`, `val`, and `test`. Syncing replaces those
 two derived tables but leaves `main.ingested_photos` and the existing photo
 files untouched.
+
+## Smoke-test the pipeline with 300 observations
+
+The smoke config reuses the built v1 DuckDB and the standard SQL runner. It
+selects 300 train observations with photos in stable hash order and creates
+240/30/30 debug train/val/test partitions. All three are sampled from the
+original training partition, so this is for infrastructure validation, not
+model evaluation.
+
+```bash
+inat-tools sql features --config configs/gbif_smoke_300.yaml
+inat-tools sql features --config configs/gbif_photo_queue_smoke_300.yaml
+inat-tools ingest photos \
+  --project-dir . \
+  --config configs/ingest_photos_smoke_300.yaml
+```
+
+The small Parquets are written to `datasets/gbif_cv_pheno/exports/smoke_300/`.
+The isolated photo-ingest ledger is `datasets/gbif_cv_pheno/data/smoke_300_photos.duckdb`;
+images go to `datasets/gbif_cv_pheno/data/photos_smoke_300/`. This does not
+modify the production photo ledger or image directory. The SQL config defaults
+to 300 observations, 240 debug train, 30 debug validation, and 30 debug test;
+edit `params` in `configs/gbif_smoke_300.yaml` to change those numbers.
 
 ## Build a new dataset version
 

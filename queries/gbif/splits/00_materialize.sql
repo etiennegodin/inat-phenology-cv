@@ -47,7 +47,7 @@ WHERE split = 'test_species';
 
 CREATE OR REPLACE TABLE dataset.photo_observations AS
 SELECT DISTINCT
-    TRY_CAST(split_part(m.identifier, '/', -2) AS BIGINT) AS photoID,
+    TRY_CAST(split_part(m.identifier, '/', -2) AS BIGINT) AS photo_id,
     s.gbifID,
     s.split
 FROM sources.gbif_multimedia AS m
