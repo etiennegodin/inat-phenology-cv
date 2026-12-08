@@ -24,7 +24,7 @@ paths:
   corrections_dir: /content/drive/MyDrive/inat-phenology-cv/data/label_corrections
 
 train:
-  base_lr": 0.00005,
+  base_lr: 0.00005,
 
 dataloaders:
   batch_size: 8192

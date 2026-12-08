@@ -40,6 +40,10 @@ seed: 42
 test: false
 test_frac: 0.33
 
+train:
+  epochs: 30
+
+
 model:
   backbone: bioclip
   start_unfreezed: 1
