@@ -10,6 +10,7 @@ from plant_pheno import cache as cache_module
 from plant_pheno.cache import (
     CachedEmbeddingSchema,
     ShardedMemmapWriter,
+    compute_dataset_manifest_hash,
     infer_dataset_name,
 )
 from plant_pheno.config import (
@@ -665,6 +666,33 @@ def test_infer_dataset_name_and_cache_key_invalidation():
     )
     assert s1.cache_key != s2.cache_key
     assert s1.model_kind == "tokens"
+
+
+def test_dataset_manifest_hash_ignores_test_subset_settings(tmp_path):
+    split_path = tmp_path / "train.parquet"
+    split_path.write_bytes(b"full split")
+    dataset_params = SimpleNamespace(
+        train_split="train.parquet",
+        val_split=None,
+        test_split=None,
+    )
+    paths_params = SimpleNamespace(data_root=str(tmp_path))
+    full_config = SimpleNamespace(
+        dataset_params=dataset_params,
+        paths_params=paths_params,
+        test=False,
+        test_frac=1.0,
+    )
+    test_config = SimpleNamespace(
+        dataset_params=dataset_params,
+        paths_params=paths_params,
+        test=True,
+        test_frac=0.1,
+    )
+
+    assert compute_dataset_manifest_hash(full_config, seed=42) == (
+        compute_dataset_manifest_hash(test_config, seed=123)
+    )
 
 
 def test_cached_data_pipeline_disables_workers_without_mutating_config(

@@ -82,17 +82,16 @@ def compute_preprocessing_signature(transforms: tuple[Any, Any] | None) -> str:
 
 
 def compute_dataset_manifest_hash(configs: Config, seed: int) -> str:
-    """Hash split file contents (if present)
-    and subset flags to detect dataset changes."""
+    """Hash split files, independent of test-only subsampling and its seed."""
+    del (
+        seed
+    )  # Retain the parameter for callers; sampling does not affect cache identity.
     dataset_params = configs.dataset_params
     data_root = Path(configs.paths_params.data_root)
-    is_test = bool(getattr(configs, "test", False))
-    test_frac = float(getattr(configs, "test_frac", 1.0)) if is_test else 1.0
 
     h = hashlib.sha256()
-    h.update(
-        f"test={is_test}|test_frac={test_frac}|seed={seed if is_test else 0}\n".encode()
-    )
+    # Keep the canonical full-dataset identity used by existing non-test caches.
+    h.update(b"test=False|test_frac=1.0|seed=0\n")
     for split_attr in ("train_split", "val_split", "test_split"):
         split_name = getattr(dataset_params, split_attr, None)
         if not split_name:
