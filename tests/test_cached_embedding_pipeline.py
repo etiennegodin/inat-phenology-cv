@@ -1,3 +1,4 @@
+import json
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -6,13 +7,15 @@ import pandas as pd
 import pytest
 import torch
 
-from plant_pheno import cache as cache_module
+from plant_pheno import cache
 from plant_pheno.cache import (
     CachedEmbeddingSchema,
     ShardedMemmapWriter,
+    compute_backbone_weights_hash,
     compute_dataset_manifest_hash,
     infer_dataset_name,
 )
+from plant_pheno.cache.helpers import rekey_cached_embeddings
 from plant_pheno.config import (
     CacheParams,
     DataLoadersParams,
@@ -377,17 +380,17 @@ def test_cache_command_writes_intermediate_token_payload(tmp_path, monkeypatch):
             return images.mean(dim=(-2, -1)).unsqueeze(1)
 
     backbone = TinyBackbone()
-    monkeypatch.setattr(cache_module, "get_device", lambda: torch.device("cpu"))
+    monkeypatch.setattr(cache.main, "get_device", lambda: torch.device("cpu"))
     monkeypatch.setattr(
-        cache_module,
+        cache.main,
         "build_backbone",
         lambda *args, **kwargs: backbone,
     )
     monkeypatch.setattr(
-        cache_module, "build_full_dataset", lambda *args, **kwargs: object()
+        cache.main, "build_full_dataset", lambda *args, **kwargs: object()
     )
     monkeypatch.setattr(
-        cache_module,
+        cache.main,
         "build_single_dataloader",
         lambda **kwargs: [
             (
@@ -412,7 +415,7 @@ def test_cache_command_writes_intermediate_token_payload(tmp_path, monkeypatch):
         ),
     )
 
-    cache_dir = cache_module.execute(
+    cache_dir = cache.execute(
         configs=configs,
         model_params=ModelParams(backbone="tiny"),
         seed=42,
@@ -666,6 +669,106 @@ def test_infer_dataset_name_and_cache_key_invalidation():
     )
     assert s1.cache_key != s2.cache_key
     assert s1.model_kind == "tokens"
+
+
+def test_backbone_weights_hash_only_tracks_dinov3_checkpoint(tmp_path):
+    checkpoint_a = tmp_path / "weights-a.pth"
+    checkpoint_b = tmp_path / "weights-b.pth"
+    checkpoint_a.write_bytes(b"weights a")
+    checkpoint_b.write_bytes(b"weights b")
+
+    assert compute_backbone_weights_hash("bioclip", str(checkpoint_a)) == (
+        compute_backbone_weights_hash("bioclip", str(checkpoint_b))
+    )
+    assert compute_backbone_weights_hash("bioclip", None) == (
+        compute_backbone_weights_hash("bioclip", str(checkpoint_a))
+    )
+    assert compute_backbone_weights_hash("dinov3", str(checkpoint_a)) != (
+        compute_backbone_weights_hash("dinov3", str(checkpoint_b))
+    )
+
+
+def test_rekey_non_dinov3_cache_moves_directory_without_rewriting_data(tmp_path):
+    paths = SimpleNamespace(data_root=str(tmp_path))
+    dataset_params = SimpleNamespace(
+        name="test_ds",
+        cache=CacheParams(cache_to_layer=0, cache_views=1),
+        train_split=None,
+        val_split=None,
+        test_split=None,
+    )
+    configs = SimpleNamespace(dataset_params=dataset_params, paths_params=paths)
+    model_params = ModelParams(backbone="bioclip")
+    dataset_hash = compute_dataset_manifest_hash(configs, seed=42)
+    old_schema = CachedEmbeddingSchema.from_params(
+        dataset_params.cache,
+        model_params,
+        paths=paths,
+        dataset_name=dataset_params.name,
+        weights_hash="old-dinov3-hash",
+        preprocessing_sig="unchanged-preprocessing",
+        dataset_manifest_hash=dataset_hash,
+        torch_dtype=torch.bfloat16,
+    )
+    source_dir = old_schema.resolve_cache_dir(paths)
+    with ShardedMemmapWriter(source_dir, schema=old_schema) as writer:
+        writer.append(1, 0, torch.ones((1, 4), dtype=torch.bfloat16))
+        writer.finalize()
+
+    manifest_path = source_dir / "manifest.json"
+    original_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    original_shard = (source_dir / "shard_00000.bin").read_bytes()
+    original_index = (source_dir / "index.parquet").read_bytes()
+
+    preview_target = rekey_cached_embeddings(
+        configs, model_params, 42, source_dir, dry_run=True
+    )
+    assert preview_target != source_dir
+    assert source_dir.is_dir()
+    assert not preview_target.exists()
+    assert json.loads(manifest_path.read_text(encoding="utf-8")) == original_manifest
+
+    invalid_manifest = {**original_manifest, "model_backbone": "different"}
+    manifest_path.write_text(json.dumps(invalid_manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="model_backbone"):
+        rekey_cached_embeddings(configs, model_params, 42, source_dir)
+    manifest_path.write_text(json.dumps(original_manifest), encoding="utf-8")
+
+    preview_target.mkdir()
+    with pytest.raises(FileExistsError, match="Refusing to overwrite"):
+        rekey_cached_embeddings(configs, model_params, 42, source_dir, dry_run=False)
+    preview_target.rmdir()
+
+    target_dir = rekey_cached_embeddings(
+        configs, model_params, 42, source_dir, dry_run=False
+    )
+    updated_manifest = json.loads(
+        (target_dir / "manifest.json").read_text(encoding="utf-8")
+    )
+    assert not source_dir.exists()
+    assert target_dir == preview_target
+    assert updated_manifest["weights_hash"] == "not_applicable"
+    assert updated_manifest["cache_key"] == target_dir.name
+    assert updated_manifest["cache_dir"] == str(target_dir)
+    assert (
+        updated_manifest["preprocessing_sig"] == original_manifest["preprocessing_sig"]
+    )
+    assert (target_dir / "shard_00000.bin").read_bytes() == original_shard
+    assert (target_dir / "index.parquet").read_bytes() == original_index
+
+
+def test_rekey_cached_embeddings_rejects_dinov3(tmp_path):
+    configs = SimpleNamespace(
+        dataset_params=SimpleNamespace(cache=CacheParams()),
+        paths_params=SimpleNamespace(data_root=str(tmp_path)),
+    )
+    with pytest.raises(ValueError, match="only supported"):
+        rekey_cached_embeddings(
+            configs,
+            ModelParams(backbone="dinov3"),
+            42,
+            tmp_path / "missing-cache",
+        )
 
 
 def test_dataset_manifest_hash_ignores_test_subset_settings(tmp_path):
