@@ -228,4 +228,5 @@ notes/
 AGENTS.md
 .aider*
 _*.py
+!**/__init__.py
 _*.sql
