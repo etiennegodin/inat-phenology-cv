@@ -1,6 +1,12 @@
 from __future__ import annotations
 
-from .constants import ANGIOSPERMAE_ID, CLASS_ORDER, LABEL_MAPPING, OBSERVATIONS_FIELDS
+from .constants import (
+    ANGIOSPERMAE_ID,
+    CLASS_ORDER,
+    DTYPE_MAP,
+    LABEL_MAPPING,
+    OBSERVATIONS_FIELDS,
+)
 from .hydra_conf import (
     CONFIG_DIR,
     AppConfig,
@@ -38,6 +44,7 @@ from .search_spaces import SEARCH_SPACES
 from .system import HardwareProfile, resolve_hardware_profile
 
 __all__ = [
+    "DTYPE_MAP",
     "SEARCH_SPACES",
     "ANGIOSPERMAE_ID",
     "CLASS_ORDER",

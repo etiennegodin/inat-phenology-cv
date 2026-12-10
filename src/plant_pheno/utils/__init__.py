@@ -1,8 +1,10 @@
 from .misc import (
     _instantiate,
+    atomic_write_json,
     clean_data,
     cuda_cleanup,
     df_img_to_path,
+    dtype_to_str,
     format_dict,
     get_current_git_branch,
     get_git_hash,
@@ -13,6 +15,8 @@ from .misc import (
 )
 
 __all__ = [
+    "dtype_to_str",
+    "atomic_write_json",
     "df_img_to_path",
     "save_log",
     "clean_data",
