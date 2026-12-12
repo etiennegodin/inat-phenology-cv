@@ -230,3 +230,5 @@ AGENTS.md
 _*.py
 !**/__init__.py
 _*.sql
+
+notebooks/_local/

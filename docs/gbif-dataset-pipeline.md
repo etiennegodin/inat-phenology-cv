@@ -116,8 +116,8 @@ inat-tools ingest  \
 ```
 
 The small Parquets are written to `datasets/gbif_cv_pheno/exports/smoke_300/`.
-The isolated photo-ingest ledger is `datasets/gbif_cv_pheno/data/smoke_300_photos.duckdb`;
-images go to `datasets/gbif_cv_pheno/data/photos_smoke_300/`. This does not
+The isolated photo-ingest ledger is `datasets/gbif_cv_pheno/smoke_300_photos.duckdb`;
+images go to `datasets/gbif_cv_pheno/photos/smoke_300/`. This does not
 modify the production photo ledger or image directory. The SQL config defaults
 to 300 observations, 240 debug train, 30 debug validation, and 30 debug test;
 edit `params` in `configs/gbif_smoke_300.yaml` to change those numbers.

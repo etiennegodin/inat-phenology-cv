@@ -5,6 +5,7 @@ Training is a repeatable experiment loop: compose a run from config, train and e
 ## Commands
 
 ```bash
+torch_pipe command=cache
 torch_pipe command=train
 torch_pipe -m command=train architecture=mil_pooling,cross_attention   # multi-run comparison
 
@@ -13,9 +14,10 @@ torch_pipe command=tune tune.search_space=coarse
 torch_pipe command=tune tune.resume=True resume_name=mlflow_experiment_name
 
 torch_pipe experiment=unfreeze                                         # named preset
+torch_pipe experiment=cache_test
 ```
 
-Other commands (`cleanlab`, `predict`, `test`, `list`, `options`) are listed in `configs/command/`. Experiment presets (`baseline`, `smoke_test`, `unfreeze`) live in `configs/experiment/`.
+Other commands (`cleanlab`, `list`, `options`, `predict`, `status`, `test`, `val`) are listed in `configs/command/`. Experiment presets (`baseline`, `cache_test`, `smoke_test`, `unfreeze`) live in `configs/experiment/`.
 
 ## Training loop
 
@@ -28,19 +30,11 @@ Other commands (`cleanlab`, `predict`, `test`, `list`, `options`) are listed in 
 
 ## Cached embeddings
 
-Set `dataset.cache.enable=true` to cache backbone features before training.
-`dataset.cache.cache_to_layer=k` leaves the final `k` transformer blocks out of
-the cache: those blocks run on the cached intermediate tokens during training.
-For a 12-block backbone, `cache_to_layer=1` caches the state after blocks 1–11
-and runs block 12 followed by the configured MIL or cross-attention head.
-`model.start_unfreezed` controls how many blocks in this uncached tail are
-trainable; it cannot exceed `cache_to_layer`. With `cache_to_layer=0`, the full
-backbone output is cached and training is head-only.
+Set `dataset.cache.enable=true` to cache backbone features before training (or run `torch_pipe command=cache` ahead of time). The `plant_pheno.cache` package writes byte-bounded 2-byte (`bfloat16`/`float16`) binary memmap shards (`shard_00000.bin`, …, rolling over at `dataset.cache.shard_max_bytes`, default 2 GB) under `{paths.data_root}/cached_embeddings/{backbone}/{model_kind}/to_layer_{layer_tag}/{cache_key}/`, together with a crash-resumable `index.jsonl` compacted to `index.parquet` and a `manifest.json` (`schema_version="memmap_v1"`). `CachedEmbeddingDataset` maps shards lazily and supports global shuffling across shards every epoch.
 
-Partial token caching is supported for BioCLIP, BioCLIP-2, and DINOv3
-transformer backbones. EfficientNet supports only full-depth caching. Partial
-caches use a versioned cache directory; if a cache-format validation error is
-reported, set `dataset.cache.force_recache=true` and rerun.
+- **Partial token caching (`dataset.cache.cache_to_layer=k`):** leaves the final `k` transformer blocks out of the cache so those blocks run on cached intermediate tokens during training (`model_kind="tokens"`). For a 12-block backbone, `cache_to_layer=1` caches the state after blocks 1–11 and runs block 12 followed by the configured MIL or cross-attention head. `model.start_unfreezed` controls how many blocks in this uncached tail are trainable and cannot exceed `cache_to_layer`. With `cache_to_layer=0`, the full backbone output is cached (`"cls"` or `"patches"`) and training is head-only. Partial token caching is supported for BioCLIP, BioCLIP 2, and DINOv3 transformer backbones; EfficientNet supports only full-depth caching.
+- **Split-aware multi-view caching (`dataset.cache.cache_views`):** `val` and `test` splits always use deterministic `val_transform` (1 view). When `cache_views > 1`, `train` caches multiple augmented views via `train_transform` and samples randomly among them during training.
+- **Cache invalidation & re-keying:** `cache_key` hashes schema version, backbone, weights hash, preprocessing signature, `to_layer`, `views`, `model_kind`, `dtype_name`, `dataset.name`, and split Parquet hashes (independent of `test` subsampling). If a cache-format validation error is reported, set `dataset.cache.force_recache=true` and rerun. Non-DINOv3 caches built under older weights-hash schemes can be migrated in place without recomputing embeddings using `scripts/rekey_cached_embeddings.py`.
 
 ### Reusing a tuned backbone from a checkpoint
 
@@ -81,7 +75,8 @@ This is where I made my most useful mistake. My early stopping watched BCE loss,
 
 Now:
 
-- Early stopping and the tuning objective use discrimination metrics. The main one is a normalized excess PR-AUC (`pr_norm_excess`), which measures how far PR-AUC sits above what a no-skill classifier would get for that class. This makes classes with different positive rates comparable.
+- Early stopping and the tuning objective use discrimination metrics. Currently, training uses a normalized excess PR-AUC (`pr_norm_excess`), which measures how far PR-AUC sits above the overall split positive rate for that class, making classes with different positive rates comparable.
+- **Planned evaluation metric:** replace full-group prevalence normalization with **per-taxon `pr_auc_excess` using a Bayesian taxonomic hierarchy fallback** (backing off along species → genus → family → order → class → global prior when taxon support is sparse), so evaluation measures phenological skill above what taxonomy alone predicts rather than comparing against full-group prevalence.
 - Each class has its own staleness counter, and training stops only when every class has been stale for `patience` epochs. In other words, training continues as long as the worst-performing class is still improving.
 - A `min_delta` guard ignores improvements that are just noise. Its default should come from the observed distribution of epoch-to-epoch deltas, not from a guess.
 - The Optuna objective is `pr_norm_excess_macro`, the macro average across classes, computed at the reloaded best checkpoint. The pruner gets the same metric per epoch. This is separate from the per-trial patience logic on purpose.
