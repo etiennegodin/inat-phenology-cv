@@ -1,3 +1,4 @@
+import json
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -6,8 +7,21 @@ import pandas as pd
 import pytest
 import torch
 
-from plant_pheno import cache as cache_module
-from plant_pheno.config import DataLoadersParams, DatasetParams, ModelParams
+from plant_pheno import cache
+from plant_pheno.cache import (
+    CachedEmbeddingSchema,
+    ShardedMemmapWriter,
+    compute_backbone_weights_hash,
+    compute_dataset_manifest_hash,
+    infer_dataset_name,
+)
+from plant_pheno.cache.helpers import rekey_cached_embeddings
+from plant_pheno.config import (
+    CacheParams,
+    DataLoadersParams,
+    DatasetParams,
+    ModelParams,
+)
 from plant_pheno.core import model as model_module
 from plant_pheno.core.model import CrossAttentionModel, MilAttentionModel
 from plant_pheno.train import dataset as dataset_module
@@ -22,32 +36,48 @@ from plant_pheno.train.dataset import (
 )
 
 
+def _write_memmap_cache(
+    cache_dir: Path,
+    obs_embeddings: list[tuple[int, torch.Tensor]],
+    *,
+    model_kind: str = "cls",
+    to_layer: int = 0,
+    dtype_name: str = "bfloat16",
+    shard_max_bytes: int = 2 * 1024**3,
+    views: int = 1,
+) -> CachedEmbeddingSchema:
+    schema = CachedEmbeddingSchema(
+        model_backbone="tiny",
+        to_layer=to_layer,
+        views=views,
+        layer_tag=str(to_layer) if to_layer > 0 else "full",
+        model_kind=model_kind,
+        dtype_name=dtype_name,
+        dataset_name="test_ds",
+        data_root=str(cache_dir),
+        weights_hash="pretrained",
+        preprocessing_sig="none",
+        dataset_manifest_hash="test",
+    )
+    with ShardedMemmapWriter(
+        cache_dir, schema=schema, shard_max_bytes=shard_max_bytes
+    ) as writer:
+        for obs_id, emb in obs_embeddings:
+            writer.append(obs_id=obs_id, view_idx=0, tensor=emb)
+        writer.finalize()
+    return schema
+
+
 def test_cached_embedding_dataset_and_collate():
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
 
-        # Create dummy cached .pt files
-        # Step 0: 2 observations (obs 1: 3 images, obs 2: 2 images) => total 5 images
-        payload_0 = {
-            "embeddings": torch.randn(5, 768, dtype=torch.bfloat16),
-            "bag_sizes": [3, 2],
-            "obs_ids": [101, 102],
-            "kind": "cls",
-            "to_layer": "full",
-        }
-        torch.save(payload_0, tmp_path / "0.pt")
+        emb_101 = torch.randn(3, 768, dtype=torch.bfloat16)
+        emb_102 = torch.randn(2, 768, dtype=torch.bfloat16)
+        emb_103 = torch.randn(4, 768, dtype=torch.bfloat16)
+        _write_memmap_cache(tmp_path, [(101, emb_101), (102, emb_102), (103, emb_103)])
 
-        # Step 1: 1 observation (obs 3: 4 images) => total 4 images
-        payload_1 = {
-            "embeddings": torch.randn(4, 768, dtype=torch.bfloat16),
-            "bag_sizes": [4],
-            "obs_ids": [103],
-            "kind": "cls",
-            "to_layer": "full",
-        }
-        torch.save(payload_1, tmp_path / "1.pt")
-
-        # Create DataFrame with labels
+        # Create DataFrame with labels (104 is missing from cache)
         df = pd.DataFrame(
             {
                 "observation_id": [101, 102, 103, 104],
@@ -58,9 +88,6 @@ def test_cached_embedding_dataset_and_collate():
         dataset_params = DatasetParams(
             idx_col="observation_id",
             label_col="label",
-            train_frac=0.8,
-            val_frac=0.1,
-            test_frac=0.1,
         )
 
         dataset = CachedEmbeddingDataset(
@@ -75,6 +102,7 @@ def test_cached_embedding_dataset_and_collate():
         emb, label, obs_id = dataset[0]
         assert emb.shape == (3, 768)
         assert emb.dtype == torch.bfloat16
+        assert torch.equal(emb, emb_101)
         assert obs_id == 101
         assert torch.equal(label, torch.tensor([1.0, 0.0, 0.0]))
 
@@ -270,9 +298,6 @@ def test_cached_dataset_raises_on_nonexistent_or_empty_dir():
     dataset_params = DatasetParams(
         idx_col="observation_id",
         label_col="label",
-        train_frac=0.8,
-        val_frac=0.1,
-        test_frac=0.1,
     )
 
     # 1. Non-existent directory
@@ -284,9 +309,11 @@ def test_cached_dataset_raises_on_nonexistent_or_empty_dir():
             dataset_params=dataset_params,
         )
 
-    # 2. Existing but empty directory (no .pt files)
+    # 2. Existing but empty directory (missing manifest.json / index.parquet)
     with tempfile.TemporaryDirectory() as empty_dir:
-        with pytest.raises(FileNotFoundError, match="No cached embedding"):
+        with pytest.raises(
+            FileNotFoundError, match="Missing manifest.json or index.parquet"
+        ):
             CachedEmbeddingDataset(
                 cache_dir=Path(empty_dir),
                 obs_df=df,
@@ -295,24 +322,19 @@ def test_cached_dataset_raises_on_nonexistent_or_empty_dir():
 
 
 def test_cached_dataset_rejects_legacy_partial_cache_format(tmp_path):
-    torch.save(
-        {
-            "embeddings": torch.randn(1, 2, 4),
-            "bag_sizes": [1],
-            "obs_ids": [101],
-        },
-        tmp_path / "0.pt",
+    _write_memmap_cache(
+        tmp_path,
+        [(101, torch.randn(1, 2, 4, dtype=torch.bfloat16))],
+        model_kind="cls",
+        to_layer=0,
     )
     df = pd.DataFrame({"observation_id": [101], "label": [[1, 0, 0]]})
     params = DatasetParams(
         idx_col="observation_id",
         label_col="label",
-        train_frac=0.8,
-        val_frac=0.1,
-        test_frac=0.1,
     )
 
-    with pytest.raises(ValueError, match="expected 'tokens_v1'.*force_recache"):
+    with pytest.raises(ValueError, match="expected 'tokens'.*force_recache"):
         CachedEmbeddingDataset(
             cache_dir=tmp_path,
             obs_df=df,
@@ -322,23 +344,16 @@ def test_cached_dataset_rejects_legacy_partial_cache_format(tmp_path):
 
 
 def test_cached_dataset_rejects_partial_cache_with_wrong_depth(tmp_path):
-    torch.save(
-        {
-            "embeddings": torch.randn(1, 2, 4),
-            "bag_sizes": [1],
-            "obs_ids": [101],
-            "cache_format": "tokens_v1",
-            "cache_to_layer": 2,
-        },
-        tmp_path / "0.pt",
+    _write_memmap_cache(
+        tmp_path,
+        [(101, torch.randn(1, 2, 4, dtype=torch.bfloat16))],
+        model_kind="tokens",
+        to_layer=2,
     )
     df = pd.DataFrame({"observation_id": [101], "label": [[1, 0, 0]]})
     params = DatasetParams(
         idx_col="observation_id",
         label_col="label",
-        train_frac=0.8,
-        val_frac=0.1,
-        test_frac=0.1,
     )
 
     with pytest.raises(ValueError, match="expected 1.*force_recache"):
@@ -365,17 +380,17 @@ def test_cache_command_writes_intermediate_token_payload(tmp_path, monkeypatch):
             return images.mean(dim=(-2, -1)).unsqueeze(1)
 
     backbone = TinyBackbone()
-    monkeypatch.setattr(cache_module, "get_device", lambda: torch.device("cpu"))
+    monkeypatch.setattr(cache.main, "get_device", lambda: torch.device("cpu"))
     monkeypatch.setattr(
-        cache_module,
+        cache.main,
         "build_backbone",
         lambda *args, **kwargs: backbone,
     )
     monkeypatch.setattr(
-        cache_module, "build_full_dataset", lambda *args, **kwargs: object()
+        cache.main, "build_full_dataset", lambda *args, **kwargs: object()
     )
     monkeypatch.setattr(
-        cache_module,
+        cache.main,
         "build_single_dataloader",
         lambda **kwargs: [
             (
@@ -400,94 +415,121 @@ def test_cache_command_writes_intermediate_token_payload(tmp_path, monkeypatch):
         ),
     )
 
-    cache_module.execute(
+    cache_dir = cache.execute(
         configs=configs,
         model_params=ModelParams(backbone="tiny"),
         seed=42,
     )
 
-    cache_file = (
-        tmp_path
-        / "cached_embeddings"
-        / "tiny"
-        / "cls"
-        / "to_layer_1"
-        / "tokens_v1"
-        / "0.pt"
+    assert cache_dir.parent.name == "to_layer_1"
+    assert cache_dir.parent.parent.name == "tokens"
+    assert (cache_dir / "manifest.json").is_file()
+    assert (cache_dir / "index.parquet").is_file()
+    assert (cache_dir / "shard_00000.bin").is_file()
+
+    df = pd.DataFrame(
+        {
+            "observation_id": [101, 102],
+            "label": [[1, 0, 0], [0, 1, 0]],
+        }
     )
-    payload = torch.load(cache_file, map_location="cpu")
-    assert payload["embeddings"].shape == (3, 1, 3)
-    assert payload["cache_format"] == "tokens_v1"
-    assert payload["cache_to_layer"] == 1
-    assert payload["bag_sizes"] == [2, 1]
+    dataset = CachedEmbeddingDataset(
+        cache_dir=cache_dir,
+        obs_df=df,
+        dataset_params=DatasetParams(idx_col="observation_id", label_col="label"),
+        expected_cache_format="tokens_v1",
+        expected_cache_to_layer=1,
+    )
+    assert dataset.bag_sizes == [2, 1]
+    assert dataset[0][0].shape == (2, 1, 3)
+    assert dataset[1][0].shape == (1, 1, 3)
 
 
 def test_cached_splits_load_embeddings_once_and_share_storage(tmp_path, monkeypatch):
-    observation_ids = list(range(10))
+    split_ids = {
+        "train.parquet": [0, 1, 2, 3, 4],
+        "val.parquet": [5, 6, 7],
+        "test.parquet": [8, 9],
+    }
     dataset_params = DatasetParams(
         idx_col="observation_id",
         label_col="label",
-        train_frac=0.6,
-        val_frac=0.2,
-        test_frac=0.2,
     )
-    df = pd.DataFrame(
-        {
-            "observation_id": observation_ids,
-            "label": [[1, 0, 0]] * len(observation_ids),
-            "path": [["image.jpg"]] * len(observation_ids),
-        }
-    )
-    torch.save(
-        {
-            "embeddings": torch.randn(len(observation_ids), 2, 4, dtype=torch.bfloat16),
-            "bag_sizes": [1] * len(observation_ids),
-            "obs_ids": observation_ids,
-        },
-        tmp_path / "0.pt",
+    split_dfs = {
+        split_name: pd.DataFrame(
+            {
+                "observation_id": ids,
+                "label": [[obs_id % 2, 0, 0] for obs_id in ids],
+                "path": [[f"{obs_id}.jpg"] for obs_id in ids],
+            }
+        )
+        for split_name, ids in split_ids.items()
+    }
+    observation_ids = [obs_id for ids in split_ids.values() for obs_id in ids]
+    obs_embs = [
+        (obs_id, torch.randn(obs_id % 3 + 1, 4, dtype=torch.bfloat16))
+        for obs_id in observation_ids
+    ]
+    _write_memmap_cache(tmp_path, obs_embs, dtype_name="bfloat16")
+
+    index_calls = 0
+    original_load_index = CachedEmbeddingDataset._load_index
+
+    def count_index_loads(cache_dir):
+        nonlocal index_calls
+        index_calls += 1
+        return original_load_index(cache_dir)
+
+    monkeypatch.setattr(
+        CachedEmbeddingDataset, "_load_index", staticmethod(count_index_loads)
     )
 
-    load_calls = 0
-    original_load = CachedEmbeddingDataset._load
+    requested_splits = []
 
-    def count_loads(self, cache_dir, obs_df, params):
-        nonlocal load_calls
-        load_calls += 1
-        return original_load(self, cache_dir, obs_df, params)
+    def prepare_split(configs, split_name, cache_images=True):
+        requested_splits.append(split_name)
+        return split_dfs[split_name], False
 
-    monkeypatch.setattr(CachedEmbeddingDataset, "_load", count_loads)
     monkeypatch.setattr(
         dataset_module,
         "_prepare_build_dataset",
-        lambda configs, seed: (df, False),
+        prepare_split,
     )
 
     train_set, val_set, test_set = build_cached_datasets(
         SimpleNamespace(dataset_params=dataset_params), tmp_path
     )
 
-    assert load_calls == 1
-    assert len(train_set) + len(val_set) + len(test_set) == len(df)
-    assert all(
-        obs.embeddings.dtype == torch.bfloat16
-        for dataset in (train_set, val_set, test_set)
-        for obs in dataset._obs
-    )
-    backing_storages = {
-        obs.embeddings.untyped_storage().data_ptr()
-        for dataset in (train_set, val_set, test_set)
-        for obs in dataset._obs
-    }
-    assert len(backing_storages) == 1
+    datasets = (train_set, val_set, test_set)
+    assert index_calls == 1
+    assert requested_splits == list(split_ids)
+    assert [len(dataset) for dataset in datasets] == [5, 3, 2]
+    assert train_set.random_view is True
+    assert val_set.random_view is False
+    assert test_set.random_view is False
+    for dataset, split_name in zip(datasets, split_ids):
+        expected_ids = split_ids[split_name]
+        assert [entry.obs_id for entry in dataset._entries] == expected_ids
+        assert [entry.label.tolist() for entry in dataset._entries] == [
+            [obs_id % 2, 0.0, 0.0] for obs_id in expected_ids
+        ]
+        assert dataset.bag_sizes == [obs_id % 3 + 1 for obs_id in expected_ids]
+        assert all(dataset[i][0].dtype == torch.bfloat16 for i in range(len(dataset)))
+
+    split_id_sets = [
+        {entry.obs_id for entry in dataset._entries} for dataset in datasets
+    ]
+    assert split_id_sets[0].isdisjoint(split_id_sets[1])
+    assert split_id_sets[0].isdisjoint(split_id_sets[2])
+    assert split_id_sets[1].isdisjoint(split_id_sets[2])
+    assert set.union(*split_id_sets) == set(observation_ids)
 
 
 def test_full_dataset_for_embedding_cache_streams_images(monkeypatch):
     dataset_params = DatasetParams(
         idx_col="observation_id",
         label_col="label",
-        train_frac=0.8,
-        val_frac=0.1,
-        test_frac=0.1,
+        cache=CacheParams(cache_views=1),
     )
     df = pd.DataFrame(
         {
@@ -498,18 +540,262 @@ def test_full_dataset_for_embedding_cache_streams_images(monkeypatch):
     )
     prepare_args = {}
 
-    def prepare_dataset(configs, seed, cache_images):
+    def prepare_dataset(configs, split_name, cache_images=False):
         prepare_args["cache_images"] = cache_images
         return df, False
 
     monkeypatch.setattr(dataset_module, "_prepare_build_dataset", prepare_dataset)
 
-    dataset = build_full_dataset(
-        SimpleNamespace(dataset_params=dataset_params), (None, None)
+    view_datasets = build_full_dataset(
+        SimpleNamespace(dataset_params=dataset_params), ("train_t", "val_t")
     )
 
+    assert len(view_datasets) == 1
+    view_idx, dataset = view_datasets[0]
+    assert view_idx == 0
     assert isinstance(dataset, UncachedPhenologyDataset)
+    assert dataset.transform == "val_t"
     assert prepare_args["cache_images"] is False
+
+
+def test_full_dataset_multi_view_uses_train_transform_for_train_and_val_for_eval(
+    monkeypatch,
+):
+    dataset_params = DatasetParams(
+        idx_col="observation_id",
+        label_col="label",
+        cache=CacheParams(cache_views=2),
+    )
+    splits = {
+        "train.parquet": pd.DataFrame(
+            {"observation_id": [1], "label": [[1, 0, 0]], "path": [["a.jpg"]]}
+        ),
+        "val.parquet": pd.DataFrame(
+            {"observation_id": [2], "label": [[0, 1, 0]], "path": [["b.jpg"]]}
+        ),
+        "test.parquet": pd.DataFrame(
+            {"observation_id": [3], "label": [[0, 0, 1]], "path": [["c.jpg"]]}
+        ),
+    }
+    monkeypatch.setattr(
+        dataset_module,
+        "_prepare_build_dataset",
+        lambda configs, split_name, cache_images=False: (splits[split_name], False),
+    )
+
+    view_datasets = build_full_dataset(
+        SimpleNamespace(dataset_params=dataset_params), ("train_t", "val_t")
+    )
+    assert [(v, ds.transform, len(ds)) for v, ds in view_datasets] == [
+        (0, "train_t", 1),
+        (1, "train_t", 1),
+        (0, "val_t", 2),
+    ]
+
+
+def test_sharded_memmap_rollover_and_crash_resume(tmp_path):
+    schema = CachedEmbeddingSchema(
+        model_backbone="tiny",
+        to_layer=0,
+        views=1,
+        layer_tag="full",
+        model_kind="cls",
+        dtype_name="float16",
+        dataset_name="gbif_cv_pheno",
+        data_root=str(tmp_path),
+        weights_hash="pretrained",
+        preprocessing_sig="sig",
+        dataset_manifest_hash="dmh",
+    )
+    t1 = torch.randn(3, 4, dtype=torch.float16)  # 24 bytes
+    t2 = torch.randn(
+        2, 4, dtype=torch.float16
+    )  # 16 bytes -> triggers rollover (>32 bytes)
+    t3 = torch.randn(2, 4, dtype=torch.float16)  # 16 bytes
+
+    # Simulate partial run before crash (flush t1 & t2, do not finalize)
+    with ShardedMemmapWriter(
+        tmp_path, schema=schema, shard_max_bytes=32, flush_every=1
+    ) as writer:
+        writer.append(obs_id=10, view_idx=0, tensor=t1)
+        writer.append(obs_id=20, view_idx=0, tensor=t2)
+
+    assert (tmp_path / "shard_00000.bin").is_file()
+    assert (tmp_path / "shard_00001.bin").is_file()
+    assert not (tmp_path / "index.parquet").is_file()
+
+    # Resume and append t3 (t1, t2 should be skipped)
+    with ShardedMemmapWriter(
+        tmp_path, schema=schema, shard_max_bytes=32, flush_every=1
+    ) as writer:
+        assert (10, 0) in writer.existing_keys
+        assert (20, 0) in writer.existing_keys
+        writer.append(obs_id=10, view_idx=0, tensor=t1)
+        writer.append(obs_id=30, view_idx=0, tensor=t3)
+        writer.finalize()
+
+    df = pd.DataFrame(
+        {"observation_id": [10, 20, 30], "label": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]}
+    )
+    ds = CachedEmbeddingDataset(
+        cache_dir=tmp_path,
+        obs_df=df,
+        dataset_params=DatasetParams(idx_col="observation_id", label_col="label"),
+    )
+    assert torch.equal(ds[0][0], t1)
+    assert torch.equal(ds[1][0], t2)
+    assert torch.equal(ds[2][0], t3)
+
+
+def test_infer_dataset_name_and_cache_key_invalidation():
+    assert infer_dataset_name("/data/datasets/gbif_cv_pheno/exports") == "gbif_cv_pheno"
+    assert (
+        infer_dataset_name("/data/datasets/gbif_cv_pheno/exports", "custom") == "custom"
+    )
+
+    s1 = CachedEmbeddingSchema.from_params(
+        CacheParams(cache_to_layer=1, cache_views=1),
+        ModelParams(backbone="dinov3_vitb16"),
+        weights_hash="w1",
+        preprocessing_sig="p1",
+        dataset_manifest_hash="d1",
+    )
+    s2 = CachedEmbeddingSchema.from_params(
+        CacheParams(cache_to_layer=1, cache_views=1),
+        ModelParams(backbone="dinov3_vitb16"),
+        weights_hash="w2",
+        preprocessing_sig="p1",
+        dataset_manifest_hash="d1",
+    )
+    assert s1.cache_key != s2.cache_key
+    assert s1.model_kind == "tokens"
+
+
+def test_backbone_weights_hash_only_tracks_dinov3_checkpoint(tmp_path):
+    checkpoint_a = tmp_path / "weights-a.pth"
+    checkpoint_b = tmp_path / "weights-b.pth"
+    checkpoint_a.write_bytes(b"weights a")
+    checkpoint_b.write_bytes(b"weights b")
+
+    assert compute_backbone_weights_hash("bioclip", str(checkpoint_a)) == (
+        compute_backbone_weights_hash("bioclip", str(checkpoint_b))
+    )
+    assert compute_backbone_weights_hash("bioclip", None) == (
+        compute_backbone_weights_hash("bioclip", str(checkpoint_a))
+    )
+    assert compute_backbone_weights_hash("dinov3", str(checkpoint_a)) != (
+        compute_backbone_weights_hash("dinov3", str(checkpoint_b))
+    )
+
+
+def test_rekey_non_dinov3_cache_moves_directory_without_rewriting_data(tmp_path):
+    paths = SimpleNamespace(data_root=str(tmp_path))
+    dataset_params = SimpleNamespace(
+        name="test_ds",
+        cache=CacheParams(cache_to_layer=0, cache_views=1),
+        train_split=None,
+        val_split=None,
+        test_split=None,
+    )
+    configs = SimpleNamespace(dataset_params=dataset_params, paths_params=paths)
+    model_params = ModelParams(backbone="bioclip")
+    dataset_hash = compute_dataset_manifest_hash(configs, seed=42)
+    old_schema = CachedEmbeddingSchema.from_params(
+        dataset_params.cache,
+        model_params,
+        paths=paths,
+        dataset_name=dataset_params.name,
+        weights_hash="old-dinov3-hash",
+        preprocessing_sig="unchanged-preprocessing",
+        dataset_manifest_hash=dataset_hash,
+        torch_dtype=torch.bfloat16,
+    )
+    source_dir = old_schema.resolve_cache_dir(paths)
+    with ShardedMemmapWriter(source_dir, schema=old_schema) as writer:
+        writer.append(1, 0, torch.ones((1, 4), dtype=torch.bfloat16))
+        writer.finalize()
+
+    manifest_path = source_dir / "manifest.json"
+    original_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    original_shard = (source_dir / "shard_00000.bin").read_bytes()
+    original_index = (source_dir / "index.parquet").read_bytes()
+
+    preview_target = rekey_cached_embeddings(
+        configs, model_params, 42, source_dir, dry_run=True
+    )
+    assert preview_target != source_dir
+    assert source_dir.is_dir()
+    assert not preview_target.exists()
+    assert json.loads(manifest_path.read_text(encoding="utf-8")) == original_manifest
+
+    invalid_manifest = {**original_manifest, "model_backbone": "different"}
+    manifest_path.write_text(json.dumps(invalid_manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="model_backbone"):
+        rekey_cached_embeddings(configs, model_params, 42, source_dir)
+    manifest_path.write_text(json.dumps(original_manifest), encoding="utf-8")
+
+    preview_target.mkdir()
+    with pytest.raises(FileExistsError, match="Refusing to overwrite"):
+        rekey_cached_embeddings(configs, model_params, 42, source_dir, dry_run=False)
+    preview_target.rmdir()
+
+    target_dir = rekey_cached_embeddings(
+        configs, model_params, 42, source_dir, dry_run=False
+    )
+    updated_manifest = json.loads(
+        (target_dir / "manifest.json").read_text(encoding="utf-8")
+    )
+    assert not source_dir.exists()
+    assert target_dir == preview_target
+    assert updated_manifest["weights_hash"] == "not_applicable"
+    assert updated_manifest["cache_key"] == target_dir.name
+    assert updated_manifest["cache_dir"] == str(target_dir)
+    assert (
+        updated_manifest["preprocessing_sig"] == original_manifest["preprocessing_sig"]
+    )
+    assert (target_dir / "shard_00000.bin").read_bytes() == original_shard
+    assert (target_dir / "index.parquet").read_bytes() == original_index
+
+
+def test_rekey_cached_embeddings_rejects_dinov3(tmp_path):
+    configs = SimpleNamespace(
+        dataset_params=SimpleNamespace(cache=CacheParams()),
+        paths_params=SimpleNamespace(data_root=str(tmp_path)),
+    )
+    with pytest.raises(ValueError, match="only supported"):
+        rekey_cached_embeddings(
+            configs,
+            ModelParams(backbone="dinov3"),
+            42,
+            tmp_path / "missing-cache",
+        )
+
+
+def test_dataset_manifest_hash_ignores_test_subset_settings(tmp_path):
+    split_path = tmp_path / "train.parquet"
+    split_path.write_bytes(b"full split")
+    dataset_params = SimpleNamespace(
+        train_split="train.parquet",
+        val_split=None,
+        test_split=None,
+    )
+    paths_params = SimpleNamespace(data_root=str(tmp_path))
+    full_config = SimpleNamespace(
+        dataset_params=dataset_params,
+        paths_params=paths_params,
+        test=False,
+        test_frac=1.0,
+    )
+    test_config = SimpleNamespace(
+        dataset_params=dataset_params,
+        paths_params=paths_params,
+        test=True,
+        test_frac=0.1,
+    )
+
+    assert compute_dataset_manifest_hash(full_config, seed=42) == (
+        compute_dataset_manifest_hash(test_config, seed=123)
+    )
 
 
 def test_cached_data_pipeline_disables_workers_without_mutating_config(
@@ -518,9 +804,6 @@ def test_cached_data_pipeline_disables_workers_without_mutating_config(
     dataset_params = DatasetParams(
         idx_col="observation_id",
         label_col="label",
-        train_frac=0.8,
-        val_frac=0.1,
-        test_frac=0.1,
     )
     loader_params = DataLoadersParams(
         batch_size=256,

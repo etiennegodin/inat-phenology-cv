@@ -14,7 +14,7 @@ The inference code lives in the same package as training but installs separately
 6. Predict on each observation's bag of photos.
 7. Apply per-class thresholds and write predictions to DuckDB.
 
-The code is in `src/plant_pheno/inference/` (`sync.py`, `validator.py`, `predictor.py`, `pipeline.py`) and `src/plant_pheno/inat_client/`.
+The code is in `src/plant_pheno/inference/` (`sync.py`, `validator.py`, `predictor.py`, `pipeline.py`), backed by the [`inat_dataset_tools`](../external/inat_dataset_tools/README.md) submodule (`inat_client` and `sql_pipeline`).
 
 ## Two layers of validation
 

@@ -4,24 +4,25 @@ The system keeps model construction, experiment control and data operations apar
 
 ## Package layout
 
-Everything lives under `src/plant_pheno/`:
+Everything in the main package lives under `src/plant_pheno/`, paired with the [`inat_dataset_tools`](../external/inat_dataset_tools/README.md) submodule for iNaturalist API/photo acquisition and DuckDB SQL pipelines:
 
 | Module | Responsibility |
 |---|---|
 | `cli.py` | `torch_pipe` entry point |
+| `cache/` | Sharded 2-byte memmap embedding cache (`schema.py`, `writer.py`, `main.py`, `helpers.py`, `utils.py`, `constants.py`) |
 | `config/` | Hydra composition, registry-backed choices, search spaces, runtime and system resolution |
-| `core/` | Backbone integration, the MIL model, device handling, and the MLflow pyfunc wrapper |
-| `train/` | Dataset, batch sampler, dataloader, workflow and runner, metrics, flow control (stopping and unfreezing), persistence |
-| `tune/` | Optuna objective |
-| `inference/` | Photo sync, record validation, predictor, scoring pipeline |
-| `inat_client/` | iNaturalist API access, split into clients, fetchers and writers |
-| `data/` | DuckDB access, SQL and adapters |
-| `infra/` | Logging, seeding, MLflow helpers, networking |
-| `cleanlab.py`, `review.py`, `register.py`, `val.py`, `status.py` | Command implementations behind the CLI |
+| `core/` | Backbone integration, MIL & cross-attention models, device handling, checkpoint reloading, MLflow pyfunc wrapper |
+| `train/` | Uncached & `CachedEmbeddingDataset` datasets, batch sampler, dataloader, workflow and runner, metrics, flow control, profiling |
+| `tune/` | Optuna objective and study resume utilities |
+| `inference/` | Photo sync (via `inat_dataset_tools`), record validation, predictor, scoring pipeline |
+| `data/` | DuckDB/Parquet access, evaluation DB, checkpoint persistence, GBIF split manifest/export/reconciliation (`gbif_dataset.py`) |
+| `infra/` | Logging, seeding, MLflow helpers & SOCKS patch |
+| `utils/` | Shared tensor, path, and git utilities |
+| `cleanlab.py`, `review.py`, `register.py`, `val.py`, `status.py`, `test.py` | Command implementations behind the CLI |
 
 ## Two install profiles
 
-This codebase holds both the training pipeline and the inference pipeline, but they don't need the same dependencies. A plain `pip install` gives the inference side: load a registered model and score observations. The full training stack (training, tuning, label audits) needs the `[train]` extra. Keeping them apart means someone who only wants predictions doesn't have to install the training dependencies.
+This codebase holds both the training pipeline and the inference pipeline, but they don't need the same dependencies. Both rely on `external/inat_dataset_tools` (`[client,sql]`). A plain `pip install -e .` gives the inference side: load a registered model and score observations. The full training stack (training, tuning, label audits) needs the `[train]` (or `[dev]`) extra. Keeping them apart means someone who only wants predictions doesn't have to install the training dependencies.
 
 ## From config to a run
 
@@ -56,11 +57,14 @@ Because both aggregation strategies and several backbones sit behind config, the
 
 ## Hardware and caching
 
-A `HardwareProfile` reads the machine's resources. A resolver turns it, together with the dataset's memory footprint, into a cache decision, and the dataset is built to match. That's how the same code runs on a 2 GB local GPU and on a Colab T4 or L4. Mixed precision (bf16 and fp16) is supported, and images stay as uint8 until normalization to keep the cache small.
+A `HardwareProfile` reads the machine's resources for image-RAM preloading (`UncachedPhenologyDataset` vs `CacheDatasetdPhenologyDataset`), while `plant_pheno.cache` handles precomputed backbone embedding caching (`CachedEmbeddingDataset`):
+
+- **Sharded 2-byte memmap layout (`memmap_v1`):** embeddings or intermediate tokens are stored as raw `uint16` (`bfloat16`/`float16`) in byte-bounded binary shards (`shard_00000.bin`, rolling over at `dataset.cache.shard_max_bytes`, default 2 GB) rather than per-batch `.pt` files, decoupling disk layout from training batch size and enabling random-access shuffling across shards.
+- **Crash-resumable indexing & deterministic cache keys:** `ShardedMemmapWriter` appends `(obs_id, view_idx, shard_id, row_offset, n_images)` to `index.jsonl`, compacts to `index.parquet`, and writes `manifest.json` keyed by a 16-char SHA-256 over schema version, backbone, weights hash, preprocessing signature, `cache_to_layer`, `cache_views`, `model_kind`, `dtype_name`, `dataset_name`, and split Parquet hashes.
 
 ## Data layer
 
-Data lives in DuckDB, with a raw and staged pattern. Training and serving databases are separate, so serving can deploy without the training data. Label corrections are an overlay file keyed by observation ID, not in-place edits, so the original labels stay intact.
+Dataset preparation uses `inat_dataset_tools` (`sql_pipeline` and `ingest`) with ordered DuckDB SQL scripts (`queries/gbif/`) in a raw → staged → features pattern, followed by deterministic split-manifest freezing and reconciled Parquet exports (`plant_pheno.data.gbif_dataset`). Training reads the exported Parquet splits (`train.parquet`, `val.parquet`, `test.parquet`), while serving and evaluation databases remain separate DuckDB stores so serving deploys without training data. Label corrections are stored as an overlay keyed by observation ID rather than in-place edits.
 
 ## Separation of concerns
 

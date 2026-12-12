@@ -1,0 +1,45 @@
+db_path: ../datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb
+extensions:
+  - spatial
+lineage: true
+schema:
+  dir: ../queries/gbif/schema
+  steps:
+    - 00_namespaces
+sources:
+  - name: gbif_occurrence
+    path: ../datasets/gbif_cv_pheno/gbif_cv_pheno_raw.duckdb
+    kind: duckdb
+    table: main.occurrence
+  - name: gbif_multimedia
+    path: ../datasets/gbif_cv_pheno/gbif_cv_pheno_raw.duckdb
+    kind: duckdb
+    table: main.multimedia
+  - name: frozen_splits
+    path: ../manifests/gbif_cv_pheno_v1_splits.parquet
+    kind: parquet
+raw:
+  dir: ../queries/gbif
+  steps:
+    - raw/02_main
+stage:
+  dir: ../queries/gbif
+  steps:
+    - staging/00_schema
+    - staging/01_exclusions
+    - staging/02_main
+    - macros/main
+    - staging/03_prep_geo_sets
+    - tests/00_schema
+    - tests/01_species
+    - tests/02_geo
+    - train/01_pre
+features:
+  dir: ../queries/gbif
+  steps:
+    - splits/00_materialize
+    - train/02_main
+exports:
+  - source: dataset.split_manifest
+    path: ../datasets/gbif_cv_pheno/exports/runner/gbif_cv_pheno_v1_split_manifest.parquet
+    format: parquet

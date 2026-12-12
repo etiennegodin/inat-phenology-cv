@@ -21,28 +21,34 @@ defaults:
 
 # Shared dataset schema (not machine-specific)
 dataset:
-  source_table: train
-  idx_col: observation_id
+  name: null
+  train_split : train.parquet
+  val_split : val.parquet
+  test_split : test.parquet
+  idx_col: gbifID
   photo_idx_col: photo_id
   label_col: label
-  train_frac: 0.8
-  val_frac: 0.1
-  test_frac: 0.1
   testing_frac: 1.0
   cache:
     enable: False
     force_recache: False
     cache_to_layer: 0
     cache_views: 1
+    shard_max_bytes: 2147483648
 
 seed: 42
 test: false
 test_frac: 0.33
-experiment_name: cv_inat_bioclip
+
+train:
+  epochs: 30
+
 
 model:
   backbone: bioclip
   start_unfreezed: 1
+  backbone_checkpoint_path: null
+  warm_start_head: false
   dinov3:
     checkpoint_path: null
 

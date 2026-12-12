@@ -1,0 +1,15 @@
+paths:
+  db_path: datasets/gbif_cv_pheno/train_photos.duckdb
+  photos_dir: datasets/gbif_cv_pheno/data/train
+  features_dir: datasets/gbif_cv_pheno/exports
+  query_dir: queries/gbif/inat_ingest
+  extensions: [httpfs]
+
+photos:
+  source_table: main.to_ingest   # any table/view with item_id + label columns
+  target_table: main.ingested_photos
+  item_id: photo_id
+  label: None
+  size: medium
+  rate: 300
+  concurrency: 50

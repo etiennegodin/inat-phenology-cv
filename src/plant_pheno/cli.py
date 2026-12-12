@@ -12,6 +12,7 @@ import optuna
 from dotenv import load_dotenv
 from mlflow import MlflowException
 from omegaconf import DictConfig, OmegaConf
+from sqlalchemy.engine import make_url
 from torch import cuda, nn
 
 from . import cache, train
@@ -33,7 +34,14 @@ from .config.choices import format_available_choices, validate_config_choices
 from .core.device import get_device, set_device
 from .data import log_model_evaluation
 from .inference import InatInferencePipeline
-from .infra import init_logger, mlflow_socks_patch, resolve_uri, seed_everything  # noqa
+from .infra import (
+    init_logger,
+    mlflow_socks_patch,  # noqa
+    resolve_mlflow_experiment,
+    resolve_resume_run,
+    resolve_uri,
+    seed_everything,
+)
 from .status import status
 from .train import (
     build_cached_data_pipeline,
@@ -41,7 +49,7 @@ from .train import (
     build_datasets,
     build_pipeline_dataloaders,
 )
-from .tune import make_objective
+from .tune import load_tune_resume_config, make_objective, resolve_study_name
 from .utils import (
     _instantiate,
     get_pos_ratios,
@@ -78,9 +86,27 @@ def _log_resolved_config(cfg: DictConfig, runtime) -> None:
     payload = resolved_container(cfg)
     mlflow.log_dict(payload, "configs.json")
     mlflow.log_params({"git_branch": runtime.git_branch})
-    mlflow.log_params({"git_hash": runtime.git_hash})
     mlflow.log_params(runtime.dataset_params.to_dict())
     mlflow.log_params(runtime.dataloaders_params.to_dict())
+
+
+def _create_optuna_storage(
+    default_storage: str,
+) -> optuna.storages.RDBStorage:
+
+    storage_url = os.environ.get(
+        "OPTUNA_STORAGE_URL",
+        default_storage,
+    ).strip()
+
+    if not storage_url:
+        raise ValueError("Optuna storage URL is empty")
+
+    url = make_url(storage_url)
+
+    print(f"Connecting Optuna to {url.host}:{url.port}/{url.database}")
+
+    return optuna.storages.RDBStorage(url=storage_url)
 
 
 def _log_run_file() -> None:
@@ -127,7 +153,7 @@ def train_cmd(cfg: DictConfig):
     else:
         data = build_data_pipeline(runtime, cfg.model.backbone, device, seed=cfg.seed)
 
-    mlflow.set_experiment(cfg.experiment_name)
+    resolve_mlflow_experiment(cfg)
 
     with mlflow.start_run() as parent_run:
         parent_run_id = parent_run.info.run_id
@@ -151,11 +177,28 @@ def train_cmd(cfg: DictConfig):
 
 @_command("tune")
 def tune_cmd(cfg: DictConfig):
+    mlflow.set_tracking_uri(resolve_uri())
+
+    if cfg.tune.resume:
+        resume_name = cfg.tune.resume_name
+        if not resume_name:
+            raise ValueError("tune.resume_name is required when tune.resume=True")
+        run_id = resolve_resume_run(None, resume_name)
+        cfg, search_space = load_tune_resume_config(
+            run_id,
+            resume_name,
+            SEARCH_SPACES,
+        )
+        parent_run = mlflow.get_run(run_id)
+        experiment = mlflow.MlflowClient().get_experiment(parent_run.info.experiment_id)
+    else:
+        run_id = None
+        experiment = resolve_mlflow_experiment(cfg)
+        search_space = SEARCH_SPACES[cfg.tune.search_space]
+
     runtime = cfg_to_runtime(cfg)
     _require_colab_gpu(cfg)
     device = get_device()
-    mlflow.set_tracking_uri(resolve_uri())
-    mlflow.set_experiment(cfg.experiment_name)
     seed_everything(cfg.seed, set_cuda_deterministic=False)
 
     if runtime.dataset_params.cache.enable:
@@ -169,13 +212,14 @@ def tune_cmd(cfg: DictConfig):
     else:
         data = build_data_pipeline(runtime, cfg.model.backbone, device, seed=cfg.seed)
 
-    with mlflow.start_run() as parent_run:
+    with mlflow.start_run(run_id=run_id) as parent_run:
         parent_run_id = parent_run.info.run_id
         print(f"\n{'=' * 60}")
         print(f"MLflow Run ID: {parent_run_id}")
         print(f"{'=' * 60}\n")
 
-        study_name = cfg.tune.study_name or f"{cfg.experiment_name}_{parent_run_id[:8]}"
+        study_name = resolve_study_name(cfg, parent_run_id)
+
         tune_params = {
             "n_trials": cfg.tune.n_trials,
             "timeout": cfg.tune.timeout,
@@ -186,13 +230,15 @@ def tune_cmd(cfg: DictConfig):
             "search_space": cfg.tune.search_space,
             "resume": cfg.tune.resume,
         }
-        mlflow.log_dict(tune_params, "tune_params.json")
-        _log_resolved_config(cfg, runtime)
+        if run_id is None:
+            mlflow.log_dict(search_space, "tune_search_space.json")
+            mlflow.log_dict(tune_params, "tune_params.json")
+            _log_resolved_config(cfg, runtime)
         mlflow.set_tag("optuna.study_name", study_name)
 
         study = optuna.create_study(
             study_name=study_name,
-            storage=runtime.paths_params.optuna_storage,
+            storage=_create_optuna_storage(runtime.paths_params.optuna_storage),
             load_if_exists=bool(cfg.tune.resume),
             direction="maximize",
             sampler=_instantiate(OPTUNA_SAMPLERS, cfg.tune.sampler, {"seed": cfg.seed}),
@@ -203,13 +249,13 @@ def tune_cmd(cfg: DictConfig):
             ),
         )
         study.set_user_attr("mlflow_run_id", parent_run_id)
-        study.set_user_attr("mlflow_experiment", cfg.experiment_name)
+        study.set_user_attr("mlflow_experiment", experiment.name)
 
         objective = make_objective(
             configs=runtime,
             data=data,
             cfg=cfg,
-            search_space=SEARCH_SPACES[cfg.tune.search_space],
+            search_space=search_space,
             subsample_frac=cfg.tune.subsample_frac,
         )
 
@@ -218,8 +264,8 @@ def tune_cmd(cfg: DictConfig):
             n_trials=cfg.tune.n_trials,
             show_progress_bar=False,
             callbacks=[],
+            timeout=cfg.tune.timeout,
         )
-
         mlflow.log_params({f"best_{k}": v for k, v in study.best_params.items()})
         mlflow.log_dict(study.best_params, "best_params.json")
         mlflow.log_metric("best_pr_norm_excess_macro", study.best_value)
@@ -230,11 +276,14 @@ def tune_cmd(cfg: DictConfig):
         print(f"[Optuna] Best params: {study.best_params}")
         print("Retraining with full model & best params")
 
+        best_trial_seed = int(cfg.seed) + study.best_trial.number
+        seed_everything(best_trial_seed, set_cuda_deterministic=False)
         best = study.best_params
         model_params = model_params_from_cfg(cfg.model, **best)
         training_params = training_params_from_cfg(
             cfg,
             best_objective=1e-5,
+            seed=best_trial_seed,
             backbone_decay=best.get("backbone_decay"),
         )
         train.run_training(
@@ -295,7 +344,7 @@ def val_cmd(cfg: DictConfig):
     pos_weights = get_pos_weights(datasets[0], runtime.dataset_params, device)
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weights, reduction="none")
 
-    eval_metrics, _ = train.evaluate(
+    eval_metrics, _, _ = train.evaluate(
         model=python_model,
         dataloader=val_loader,
         criterion=criterion,
@@ -314,7 +363,7 @@ def val_cmd(cfg: DictConfig):
             model_name=cfg.val.model_name,
             model_version=cfg.val.model_version,
             dataset_path=runtime.paths_params.db_path,
-            dataset_table=runtime.dataset_params.source_table,
+            dataset_table=runtime.dataset_params.val_split,
             seed=cfg.seed,
             is_test_mode=cfg.test,
             metrics=eval_metrics,

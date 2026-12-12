@@ -1,0 +1,2 @@
+CACHE_SCHEMA_VERSION = "memmap_v1"
+BACKBONE_WEIGHTS_NOT_APPLICABLE = "not_applicable"

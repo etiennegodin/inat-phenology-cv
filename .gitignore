@@ -210,8 +210,9 @@ __marimo__/
 
 
 # Project
-
 data/
+datasets/
+
 !src/*/data
 .vscode/
 checkpoints/
@@ -227,3 +228,7 @@ notes/
 AGENTS.md
 .aider*
 _*.py
+!**/__init__.py
+_*.sql
+
+notebooks/_local/

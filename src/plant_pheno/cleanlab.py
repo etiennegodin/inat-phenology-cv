@@ -32,8 +32,8 @@ from .train import (
 )
 from .train.dataset import (
     PhenologyDataset,
+    _prepare_build_dataset,
     get_mean_img_ratio,
-    get_samples,
     resolve_cache_decision,
 )
 from .utils import get_pos_ratios, get_pos_weights
@@ -388,15 +388,8 @@ def run_cleanlab_cv(
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
 
     logger.info("Loading full dataset samples...")
-    raw_df = get_samples(paths_params, dataset_params)
-
-    # Collapse df by observation
-    df = (
-        raw_df.groupby(dataset_params.idx_col)
-        .agg({"path": list, dataset_params.label_col: "first"})
-        .reset_index(drop=False)
-        .sort_values(by=dataset_params.idx_col)
-        .reset_index(drop=True)
+    df, _ = _prepare_build_dataset(
+        config, config.dataset_params.train_split, cache_images=False
     )
 
     if test_mode:

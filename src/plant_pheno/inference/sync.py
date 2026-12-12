@@ -5,11 +5,7 @@ import logging
 from pathlib import Path
 
 import pandas as pd
-from pandas.core.api import DataFrame as DataFrame
-
-from ..config import OBSERVATIONS_FIELDS, IngestPhotosParams
-from ..data import DuckDBAdapter, DuckDbSQL
-from ..inat_client import (
+from inat_dataset_tools.inat_client import (
     BinaryFetcher,
     DuckDbWriter,
     EndpointConfig,
@@ -18,6 +14,11 @@ from ..inat_client import (
     RateLimiterFetcher,
     make_client,
 )
+from inat_dataset_tools.sql_pipeline.db import DuckDbSQL
+from inat_dataset_tools.sql_pipeline.db.adapters.duckdb_adapter import DuckDBAdapter
+from pandas.core.api import DataFrame as DataFrame
+
+from ..config import OBSERVATIONS_FIELDS, IngestPhotosParams
 from ..utils import df_img_to_path
 
 logger = logging.getLogger(__name__)
@@ -93,13 +94,13 @@ class InatDataSynchronizer:
         return ids
 
     def _init_sql_api(self, con):
-        return DuckDbSQL(con, self.sql_dir)
+        return DuckDbSQL(con, Path(self.sql_dir) / "inat")
 
     def _fetch_stage_observations(self, obs_ids: list[int]):
 
         with DuckDBAdapter(self.db_path) as con:
             sql_api = self._init_sql_api(con)
-            sql_api.execute("init", module="inat")
+            sql_api.execute("init")
 
             config = EndpointConfig(
                 "observations",
@@ -110,11 +111,11 @@ class InatDataSynchronizer:
             )
 
             fetcher = RateLimiterFetcher(rate=10, ignore_not_found=True)
-            with DuckDbWriter(con, "raw.obs_requests") as writer:
+            with DuckDbWriter(con.raw_connection, "raw.obs_requests") as writer:
                 client = make_client(config, fetcher, writer)
-                asyncio.run(client.execute(obs_ids))
+                asyncio.run(client.execute([str(obs_id) for obs_id in obs_ids]))
 
-            sql_api.execute("stage_obs_requests", module="inat")
+            sql_api.execute("stage_obs_requests")
 
     def _get_photo_ids(self, obs_ids: list[int]):
 
@@ -206,4 +207,4 @@ class InatDataSynchronizer:
         )
         with LocalBinaryWriter(target_dir) as writer:
             client = make_client(config, fetcher, writer)
-            asyncio.run(client.execute(photo_ids))
+            asyncio.run(client.execute([str(photo_id) for photo_id in photo_ids]))

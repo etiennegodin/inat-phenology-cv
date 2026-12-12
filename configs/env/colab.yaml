@@ -1,6 +1,9 @@
 # @package _global_
 env_name: colab
 
+dataset:
+  name: gbif_cv_pheno
+
 model:
   dinov3:
     checkpoint_path: /content/drive/MyDrive/inat-phenology-cv/data/dinov3/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth
@@ -20,8 +23,11 @@ paths:
   cleanlab_db_path: /content/drive/MyDrive/inat-phenology-cv/data/cleanlab.duckdb
   corrections_dir: /content/drive/MyDrive/inat-phenology-cv/data/label_corrections
 
+train:
+  base_lr: 0.00005
+
 dataloaders:
-  batch_size: 256
+  batch_size: 8192
   max_images: 1024
   num_workers: 2
   pin_memory: true

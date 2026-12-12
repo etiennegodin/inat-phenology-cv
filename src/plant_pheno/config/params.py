@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -30,13 +29,14 @@ class IngestPhotosParams:
 @dataclass
 class FineTuneParams:
     n_trials: int = 20
-    timeout: int = 1000
+    timeout: int = 10800
     sampler: str = "tpe"
     pruner: str = "median"
     study_name: str | None = None
     subsample_frac: float = 1.0
     search_space: str = "coarse"
     resume: bool = False
+    resume_name: str | None = None
 
     def to_dict(self):
         return asdict(self)
@@ -120,6 +120,8 @@ class ModelConfig:
     backbone: str = "bioclip"
     architecture: str = "mil_pooling"
     start_unfreezed: int = 1
+    backbone_checkpoint_path: str | None = None
+    warm_start_head: bool = False
     dinov3: DinoV3Params = field(default_factory=DinoV3Params)
     head_neurons: int = 256
     head_outputs: int = 1
@@ -225,6 +227,8 @@ class ModelParams:
     backbone: str
     architecture: str = "mil_pooling"
     start_unfreezed: int = 1
+    backbone_checkpoint_path: str | None = None
+    warm_start_head: bool = False
     dinov3: DinoV3Params = field(default_factory=DinoV3Params)
 
     # -- mil_pooling (MilAttentionModel) ---------------------------------------
@@ -272,6 +276,12 @@ class ModelParams:
 
         if isinstance(self.dinov3, dict):
             self.dinov3 = DinoV3Params(**self.dinov3)
+
+        if self.warm_start_head and not self.backbone_checkpoint_path:
+            raise ValueError(
+                "warm_start_head=True requires "
+                "model.backbone_checkpoint_path to be set."
+            )
 
         if self.architecture == "mil_pooling":
             for field_name, default in self._CROSS_DEFAULTS.items():
@@ -343,24 +353,24 @@ class CacheParams:
     force_recache: bool = False
     cache_to_layer: int = 0
     cache_views: int = 1
+    shard_max_bytes: int = 2 * 1024**3
 
 
 @dataclass
 class DatasetParams:
-    source_table: str = "cv_photos3"
+    train_split: str = "train.parquet"
+    val_split: str = "val.parquet"
+    test_split: str = "test.parquet"
     idx_col: str = "observation_id"
     photo_idx_col: str = "photo_id"
     label_col: str = "label"
-    train_frac: float = 0.8
-    val_frac: float = 0.1
-    test_frac: float = 0.1
     testing_frac: float = 1.0
+    name: str | None = None
     cache: CacheParams = field(default_factory=CacheParams)
 
     def __post_init__(self):
         if isinstance(self.cache, dict):
             self.cache = CacheParams(**self.cache)
-        assert math.isclose(self.train_frac + self.val_frac + self.test_frac, 1)
 
     def to_dict(self):
         return asdict(self)

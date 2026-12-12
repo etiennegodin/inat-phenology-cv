@@ -5,16 +5,19 @@ Training is a repeatable experiment loop: compose a run from config, train and e
 ## Commands
 
 ```bash
+torch_pipe command=cache
 torch_pipe command=train
-torch_pipe command=tune tune.search_space=coarse
-torch_pipe command=val val.model_name=cv_inat val.model_version=1
-torch_pipe command=status
-
 torch_pipe -m command=train architecture=mil_pooling,cross_attention   # multi-run comparison
+
+torch_pipe command=tune
+torch_pipe command=tune tune.search_space=coarse
+torch_pipe command=tune tune.resume=True resume_name=mlflow_experiment_name
+
 torch_pipe experiment=unfreeze                                         # named preset
+torch_pipe experiment=cache_test
 ```
 
-Other commands (`cleanlab`, `predict`, `test`, `list`, `options`) are listed in `configs/command/`. Experiment presets (`baseline`, `smoke_test`, `unfreeze`) live in `configs/experiment/`.
+Other commands (`cleanlab`, `list`, `options`, `predict`, `status`, `test`, `val`) are listed in `configs/command/`. Experiment presets (`baseline`, `cache_test`, `smoke_test`, `unfreeze`) live in `configs/experiment/`.
 
 ## Training loop
 
@@ -27,19 +30,44 @@ Other commands (`cleanlab`, `predict`, `test`, `list`, `options`) are listed in 
 
 ## Cached embeddings
 
-Set `dataset.cache.enable=true` to cache backbone features before training.
-`dataset.cache.cache_to_layer=k` leaves the final `k` transformer blocks out of
-the cache: those blocks run on the cached intermediate tokens during training.
-For a 12-block backbone, `cache_to_layer=1` caches the state after blocks 1–11
-and runs block 12 followed by the configured MIL or cross-attention head.
-`model.start_unfreezed` controls how many blocks in this uncached tail are
-trainable; it cannot exceed `cache_to_layer`. With `cache_to_layer=0`, the full
-backbone output is cached and training is head-only.
+Set `dataset.cache.enable=true` to cache backbone features before training (or run `torch_pipe command=cache` ahead of time). The `plant_pheno.cache` package writes byte-bounded 2-byte (`bfloat16`/`float16`) binary memmap shards (`shard_00000.bin`, …, rolling over at `dataset.cache.shard_max_bytes`, default 2 GB) under `{paths.data_root}/cached_embeddings/{backbone}/{model_kind}/to_layer_{layer_tag}/{cache_key}/`, together with a crash-resumable `index.jsonl` compacted to `index.parquet` and a `manifest.json` (`schema_version="memmap_v1"`). `CachedEmbeddingDataset` maps shards lazily and supports global shuffling across shards every epoch.
 
-Partial token caching is supported for BioCLIP, BioCLIP-2, and DINOv3
-transformer backbones. EfficientNet supports only full-depth caching. Partial
-caches use a versioned cache directory; if a cache-format validation error is
-reported, set `dataset.cache.force_recache=true` and rerun.
+- **Partial token caching (`dataset.cache.cache_to_layer=k`):** leaves the final `k` transformer blocks out of the cache so those blocks run on cached intermediate tokens during training (`model_kind="tokens"`). For a 12-block backbone, `cache_to_layer=1` caches the state after blocks 1–11 and runs block 12 followed by the configured MIL or cross-attention head. `model.start_unfreezed` controls how many blocks in this uncached tail are trainable and cannot exceed `cache_to_layer`. With `cache_to_layer=0`, the full backbone output is cached (`"cls"` or `"patches"`) and training is head-only. Partial token caching is supported for BioCLIP, BioCLIP 2, and DINOv3 transformer backbones; EfficientNet supports only full-depth caching.
+- **Split-aware multi-view caching (`dataset.cache.cache_views`):** `val` and `test` splits always use deterministic `val_transform` (1 view). When `cache_views > 1`, `train` caches multiple augmented views via `train_transform` and samples randomly among them during training.
+- **Cache invalidation & re-keying:** `cache_key` hashes schema version, backbone, weights hash, preprocessing signature, `to_layer`, `views`, `model_kind`, `dtype_name`, `dataset.name`, and split Parquet hashes (independent of `test` subsampling). If a cache-format validation error is reported, set `dataset.cache.force_recache=true` and rerun. Non-DINOv3 caches built under older weights-hash schemes can be migrated in place without recomputing embeddings using `scripts/rekey_cached_embeddings.py`.
+
+### Reusing a tuned backbone from a checkpoint
+
+After fine-tuning tail blocks (for example with `cache_to_layer=1`), you can
+extract and lock the tuned backbone from the resulting `.pth` checkpoint,
+pre-cache its full-depth CLS embeddings (`cache_to_layer=0`), and continue
+training or tuning only the head:
+
+```bash
+torch_pipe command=cache \
+  model.backbone=<backbone> \
+  model.architecture=mil_pooling \
+  model.backbone_checkpoint_path=/path/to/checkpoint.pth \
+  dataset.cache.enable=true \
+  dataset.cache.cache_to_layer=0
+
+torch_pipe command=train \
+  model.backbone=<backbone> \
+  model.architecture=mil_pooling \
+  model.backbone_checkpoint_path=/path/to/checkpoint.pth \
+  dataset.cache.enable=true \
+  dataset.cache.cache_to_layer=0
+```
+
+- `model.backbone_checkpoint_path` accepts either a full training `.pth`
+  checkpoint (extracting `backbone.encoder.*` weights and validating that the
+  checkpoint backbone matches `model.backbone`) or a raw encoder `state_dict`.
+  For DINOv3 backbones, it takes precedence over `model.dinov3.checkpoint_path`.
+- The checkpoint file hash is included in the cache key for any backbone, so
+  tuned-backbone caches stay isolated from pretrained caches.
+- By default, `train` and `tune` initialize a fresh head on the newly cached
+  embeddings; pass `model.warm_start_head=true` to also restore the
+  attention/head weights from `model.backbone_checkpoint_path`.
 
 ## Metrics and stopping
 
@@ -47,7 +75,8 @@ This is where I made my most useful mistake. My early stopping watched BCE loss,
 
 Now:
 
-- Early stopping and the tuning objective use discrimination metrics. The main one is a normalized excess PR-AUC (`pr_norm_excess`), which measures how far PR-AUC sits above what a no-skill classifier would get for that class. This makes classes with different positive rates comparable.
+- Early stopping and the tuning objective use discrimination metrics. Currently, training uses a normalized excess PR-AUC (`pr_norm_excess`), which measures how far PR-AUC sits above the overall split positive rate for that class, making classes with different positive rates comparable.
+- **Planned evaluation metric:** replace full-group prevalence normalization with **per-taxon `pr_auc_excess` using a Bayesian taxonomic hierarchy fallback** (backing off along species → genus → family → order → class → global prior when taxon support is sparse), so evaluation measures phenological skill above what taxonomy alone predicts rather than comparing against full-group prevalence.
 - Each class has its own staleness counter, and training stops only when every class has been stale for `patience` epochs. In other words, training continues as long as the worst-performing class is still improving.
 - A `min_delta` guard ignores improvements that are just noise. Its default should come from the observed distribution of epoch-to-epoch deltas, not from a guess.
 - The Optuna objective is `pr_norm_excess_macro`, the macro average across classes, computed at the reloaded best checkpoint. The pruner gets the same metric per epoch. This is separate from the per-trial patience logic on purpose.
@@ -74,6 +103,18 @@ The coarse search space covers base learning rate (1e-5 to 1e-3, log scale), hea
 One thing I found while testing is that the subsample isn't a faithful, cheap proxy. A 20% run takes about half the time of a full run, not a fifth, because it needs more epochs to converge (it hit the 30-epoch cap, which full runs never do). So I treat stage 1 as a filter for bad configurations, not as a source of final values.
 
 Runs are logged as a parent MLflow run per study with a child run per trial.
+Each trial uses `seed + trial number`; the full-data retraining of the best
+trial reuses that trial's derived seed.
+
+Resuming a study uses the parent run's logged `configs.json` and
+`tune_params.json` as the source of truth; the other Hydra settings supplied on
+the resume command are ignored. This restores the original backbone,
+architecture, initial unfreezing, training/data configuration, search space,
+sampler, and trial budget. The saved experiment signature and current
+search-space definition are validated before adding trials. Trial suggestions
+remain per-trial Optuna values. Each resume adds up to the original `n_trials`
+budget again. The `resume_name` must uniquely identify a parent run across
+MLflow experiments.
 
 ## Label quality (Cleanlab)
 

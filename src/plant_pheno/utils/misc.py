@@ -2,16 +2,18 @@ from __future__ import annotations
 
 import gc
 import importlib
+import json
 import pprint
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import pandas as pd
+import torch
 from torch import Tensor, cuda, device, nn
 
 if TYPE_CHECKING:
-    from ..train.dataset import DatasetParams, PhenologyDataset
+    from ..train.dataset import CacheDataset, DatasetParams, PhenologyDataset
 
 
 import logging
@@ -22,6 +24,22 @@ import numpy as np
 from PIL import Image
 
 logger = logging.getLogger(__name__)
+
+
+def dtype_to_str(t_dtype: torch.dtype) -> str:
+    """Convert a supported 2-byte torch dtype to its canonical string name."""
+    if t_dtype == torch.bfloat16:
+        return "bfloat16"
+    if t_dtype == torch.float16:
+        return "float16"
+    raise ValueError(f"Unsupported cache dtype: {t_dtype}")
+
+
+def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    tmp = path.with_name(f"{path.name}.tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2, sort_keys=True)
+    os.replace(tmp, path)
 
 
 @contextmanager
@@ -114,7 +132,7 @@ def unfreeze(block: nn.Module):
 
 
 def get_pos_weights(
-    train: PhenologyDataset, params: DatasetParams, device: device
+    train: PhenologyDataset | CacheDataset, params: DatasetParams, device: device
 ) -> Tensor:
     df = train.df
     total = np.array([df.shape[0], df.shape[0], df.shape[0]])
