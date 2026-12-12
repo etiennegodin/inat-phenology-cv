@@ -77,7 +77,9 @@ def _resolve_schema(
         paths=configs.paths_params,
         dataset_name=getattr(configs.dataset_params, "name", None),
         weights_hash=compute_backbone_weights_hash(
-            model_params.backbone, model_params.dinov3.checkpoint_path
+            model_params.backbone,
+            model_params.dinov3.checkpoint_path,
+            backbone_checkpoint_path=model_params.backbone_checkpoint_path,
         ),
         preprocessing_sig=compute_preprocessing_signature(transforms),
         dataset_manifest_hash=compute_dataset_manifest_hash(configs, seed),
@@ -95,7 +97,10 @@ def execute(
     cache_params = configs.dataset_params.cache
 
     backbone = build_backbone(
-        model_params.backbone, model_params.dinov3.checkpoint_path, device=device
+        model_params.backbone,
+        model_params.dinov3.checkpoint_path,
+        device=device,
+        backbone_checkpoint_path=model_params.backbone_checkpoint_path,
     )
     transforms = backbone.get_transforms()
 

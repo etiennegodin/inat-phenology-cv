@@ -10,7 +10,7 @@ from torch import nn
 
 from ..config import CLASS_ORDER
 from ..utils.misc import unfreeze
-from .backbone import Backbone, build_backbone
+from .backbone import Backbone, build_backbone, load_checkpoint_payload
 
 if TYPE_CHECKING:
     from torch import nn
@@ -212,7 +212,11 @@ class MilAttentionModel(nn.Module):
     ) -> None:
         super().__init__(*args, **kwargs)
         self.params = params
-        self.backbone = build_backbone(params.backbone, params.dinov3.checkpoint_path)
+        self.backbone = build_backbone(
+            params.backbone,
+            params.dinov3.checkpoint_path,
+            backbone_checkpoint_path=params.backbone_checkpoint_path,
+        )
         self.cache_to_layer = cache_to_layer
         self.cache_prefix_blocks = _validate_cache_depth(
             self.backbone, params, cache_to_layer
@@ -308,7 +312,11 @@ class CrossAttentionModel(nn.Module):
     ) -> None:
         super().__init__(*args, **kwargs)
         self.params = params
-        self.backbone = build_backbone(params.backbone, params.dinov3.checkpoint_path)
+        self.backbone = build_backbone(
+            params.backbone,
+            params.dinov3.checkpoint_path,
+            backbone_checkpoint_path=params.backbone_checkpoint_path,
+        )
         self.cache_to_layer = cache_to_layer
         self.cache_prefix_blocks = _validate_cache_depth(
             self.backbone, params, cache_to_layer
@@ -469,6 +477,47 @@ class CrossAttentionModel(nn.Module):
         return self.heads.parameters()
 
 
+def load_head_weights_from_checkpoint(
+    model: nn.Module,
+    checkpoint_path: str,
+    architecture: str,
+) -> None:
+    """Load non-backbone (attention/head) weights from a training .pth checkpoint."""
+    payload = load_checkpoint_payload(checkpoint_path)
+    if "model_state_dict" not in payload:
+        raise ValueError(
+            f"Cannot warm-start head from '{checkpoint_path}': "
+            "checkpoint does not contain 'model_state_dict'."
+        )
+
+    ckpt_params = payload.get("model_params")
+    if ckpt_params is not None:
+        ckpt_arch = (
+            ckpt_params.get("architecture")
+            if isinstance(ckpt_params, dict)
+            else getattr(ckpt_params, "architecture", None)
+        )
+        if ckpt_arch is not None and ckpt_arch != architecture:
+            raise ValueError(
+                f"Checkpoint architecture '{ckpt_arch}' does not match "
+                f"configured architecture '{architecture}'."
+            )
+
+    head_sd = {
+        k: v
+        for k, v in payload["model_state_dict"].items()
+        if not k.startswith("backbone.")
+    }
+    missing, unexpected = model.load_state_dict(head_sd, strict=False)
+    non_backbone_missing = [k for k in missing if not k.startswith("backbone.")]
+    if non_backbone_missing or unexpected:
+        raise ValueError(
+            "Head checkpoint state_dict mismatch: "
+            f"missing={non_backbone_missing}, unexpected={unexpected}"
+        )
+    logger.info(f"Warm-started head weights from {checkpoint_path}")
+
+
 def build_pipeline_model(
     device: torch.device,
     model_params: ModelParams,
@@ -492,6 +541,13 @@ def build_pipeline_model(
         raise ValueError(
             f"Unknown architecture '{model_params.architecture}'",
             " Must be 'mil_pooling' or 'cross_attention'.",
+        )
+
+    if model_params.warm_start_head and model_params.backbone_checkpoint_path:
+        load_head_weights_from_checkpoint(
+            model,
+            model_params.backbone_checkpoint_path,
+            model_params.architecture,
         )
 
     blocks = model.backbone.get_trainable_blocks()

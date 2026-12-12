@@ -42,6 +42,39 @@ transformer backbones. EfficientNet supports only full-depth caching. Partial
 caches use a versioned cache directory; if a cache-format validation error is
 reported, set `dataset.cache.force_recache=true` and rerun.
 
+### Reusing a tuned backbone from a checkpoint
+
+After fine-tuning tail blocks (for example with `cache_to_layer=1`), you can
+extract and lock the tuned backbone from the resulting `.pth` checkpoint,
+pre-cache its full-depth CLS embeddings (`cache_to_layer=0`), and continue
+training or tuning only the head:
+
+```bash
+torch_pipe command=cache \
+  model.backbone=<backbone> \
+  model.architecture=mil_pooling \
+  model.backbone_checkpoint_path=/path/to/checkpoint.pth \
+  dataset.cache.enable=true \
+  dataset.cache.cache_to_layer=0
+
+torch_pipe command=train \
+  model.backbone=<backbone> \
+  model.architecture=mil_pooling \
+  model.backbone_checkpoint_path=/path/to/checkpoint.pth \
+  dataset.cache.enable=true \
+  dataset.cache.cache_to_layer=0
+```
+
+- `model.backbone_checkpoint_path` accepts either a full training `.pth`
+  checkpoint (extracting `backbone.encoder.*` weights and validating that the
+  checkpoint backbone matches `model.backbone`) or a raw encoder `state_dict`.
+  For DINOv3 backbones, it takes precedence over `model.dinov3.checkpoint_path`.
+- The checkpoint file hash is included in the cache key for any backbone, so
+  tuned-backbone caches stay isolated from pretrained caches.
+- By default, `train` and `tune` initialize a fresh head on the newly cached
+  embeddings; pass `model.warm_start_head=true` to also restore the
+  attention/head weights from `model.backbone_checkpoint_path`.
+
 ## Metrics and stopping
 
 This is where I made my most useful mistake. My early stopping watched BCE loss, which is sensitive to calibration. For Fruiting, the loss rose while the model was still ranking examples better, so the "divergence" was a metric artifact and not a training problem.

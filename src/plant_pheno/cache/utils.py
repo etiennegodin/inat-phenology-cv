@@ -41,9 +41,13 @@ def compute_weights_hash(checkpoint_path: str | None) -> str:
 
 
 def compute_backbone_weights_hash(
-    backbone_name: str, checkpoint_path: str | None
+    backbone_name: str,
+    checkpoint_path: str | None,
+    backbone_checkpoint_path: str | None = None,
 ) -> str:
-    """Fingerprint local weights only for backbones that consume that checkpoint."""
+    """Fingerprint local weights for tuned checkpoints or local-checkpoint backbones."""
+    if backbone_checkpoint_path:
+        return compute_weights_hash(backbone_checkpoint_path)
     if backbone_name not in LOCAL_CHECKPOINT_BACKBONES:
         return BACKBONE_WEIGHTS_NOT_APPLICABLE
     return compute_weights_hash(checkpoint_path)

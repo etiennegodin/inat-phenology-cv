@@ -33,6 +33,20 @@ Embedding caching is controlled by `dataset.cache.enable`. With
 before the head. `model.start_unfreezed` must be no greater than `k`;
 `cache_to_layer=0` caches full-depth outputs for head-only training.
 
+To reuse a tuned backbone from a training `.pth` checkpoint (e.g., after
+partial-unfreezing with `cache_to_layer=1`) and re-cache full-depth CLS
+embeddings for head-only training or tuning:
+
+```bash
+torch_pipe command=cache model.backbone=<backbone> model.backbone_checkpoint_path=/path/to/ckpt.pth dataset.cache.enable=true dataset.cache.cache_to_layer=0
+torch_pipe command=train model.backbone=<backbone> model.backbone_checkpoint_path=/path/to/ckpt.pth dataset.cache.enable=true dataset.cache.cache_to_layer=0
+```
+
+`model.backbone_checkpoint_path` works for any backbone, hashes the checkpoint
+into the cache key so it never collides with pretrained caches, and initializes
+a fresh head by default (set `model.warm_start_head=true` to also restore head
+weights from the checkpoint).
+
 On Colab, `COLAB_GPU` selects `env=colab` unless you pass `env=` yourself.
 
 `hydra.job.chdir` is false so relative data paths stay at the repo CWD. Resolved YAML is written under `outputs/<command>/...`.

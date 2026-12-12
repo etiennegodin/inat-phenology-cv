@@ -120,6 +120,8 @@ class ModelConfig:
     backbone: str = "bioclip"
     architecture: str = "mil_pooling"
     start_unfreezed: int = 1
+    backbone_checkpoint_path: str | None = None
+    warm_start_head: bool = False
     dinov3: DinoV3Params = field(default_factory=DinoV3Params)
     head_neurons: int = 256
     head_outputs: int = 1
@@ -225,6 +227,8 @@ class ModelParams:
     backbone: str
     architecture: str = "mil_pooling"
     start_unfreezed: int = 1
+    backbone_checkpoint_path: str | None = None
+    warm_start_head: bool = False
     dinov3: DinoV3Params = field(default_factory=DinoV3Params)
 
     # -- mil_pooling (MilAttentionModel) ---------------------------------------
@@ -272,6 +276,12 @@ class ModelParams:
 
         if isinstance(self.dinov3, dict):
             self.dinov3 = DinoV3Params(**self.dinov3)
+
+        if self.warm_start_head and not self.backbone_checkpoint_path:
+            raise ValueError(
+                "warm_start_head=True requires "
+                "model.backbone_checkpoint_path to be set."
+            )
 
         if self.architecture == "mil_pooling":
             for field_name, default in self._CROSS_DEFAULTS.items():

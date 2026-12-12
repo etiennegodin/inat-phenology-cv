@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import open_clip
 import timm
@@ -482,22 +482,19 @@ class DinoV3Backbone(Backbone):
         from dinov3.hub.backbones import dinov3_vitb16
 
         self.encoder = dinov3_vitb16(pretrained=False)
-        if checkpoint_path is not None and Path(checkpoint_path).is_file():
-            logger.info(f"Loading DINOv3 weights from {checkpoint_path}")
-            state_dict = torch.load(checkpoint_path, map_location="cpu")
-            self.encoder.load_state_dict(state_dict)
-        elif checkpoint_path is not None:
-            logger.warning(
-                f"DINOv3 checkpoint not found at {checkpoint_path}, "
-                "initializing random weights."
-            )
-        else:
-            logger.info("No DINOv3 checkpoint configured; initializing random weights.")
         self.freeze()
         self.output_dim = 768
         self.patch_dim = 768
         self.has_patch_support = True
         self.set_trainable_block_count()
+        if checkpoint_path is not None:
+            if Path(checkpoint_path).is_file():
+                load_backbone_weights_from_checkpoint(self, "dinov3", checkpoint_path)
+            else:
+                logger.warning(
+                    f"DINOv3 checkpoint not found at {checkpoint_path}, "
+                    "initializing random weights."
+                )
 
     def encode(self, input: Tensor, n_blocks: int | None = None) -> Tensor:
         if n_blocks is None:
@@ -621,17 +618,101 @@ BACKBONE_REGISTRY = {
 LOCAL_CHECKPOINT_BACKBONES = frozenset({"dinov3", "dinov3_vitb16"})
 
 
+def load_checkpoint_payload(checkpoint_path: str | Path) -> dict[str, Any]:
+    """Load a PyTorch checkpoint dict or state_dict onto CPU."""
+    path = Path(checkpoint_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Checkpoint file not found: {path}")
+    try:
+        payload = torch.load(path, map_location="cpu", weights_only=False)
+    except TypeError:
+        payload = torch.load(path, map_location="cpu")
+    if not isinstance(payload, dict):
+        raise ValueError(
+            f"Expected checkpoint at '{path}' to "
+            f"load as a dict, got {type(payload).__name__}."
+        )
+    return payload
+
+
+def load_backbone_weights_from_checkpoint(
+    backbone: Backbone,
+    backbone_name: str,
+    checkpoint_path: str | Path,
+) -> None:
+    """Load tuned backbone weights from a training .pth or raw encoder state_dict."""
+    payload = load_checkpoint_payload(checkpoint_path)
+
+    ckpt_params = payload.get("model_params")
+    if ckpt_params is not None:
+        ckpt_backbone = (
+            ckpt_params.get("backbone")
+            if isinstance(ckpt_params, dict)
+            else getattr(ckpt_params, "backbone", None)
+        )
+        if ckpt_backbone is not None and ckpt_backbone != backbone_name:
+            raise ValueError(
+                f"Checkpoint backbone '{ckpt_backbone}' does not match "
+                f"configured backbone '{backbone_name}'."
+            )
+
+    state_dict = payload.get("model_state_dict", payload)
+    if not isinstance(state_dict, dict):
+        raise ValueError(
+            f"Checkpoint '{checkpoint_path}' does not contain a valid state_dict."
+        )
+
+    encoder_prefix = "backbone.encoder."
+    backbone_prefix = "backbone."
+    if any(k.startswith(encoder_prefix) for k in state_dict):
+        encoder_sd = {
+            k[len(encoder_prefix) :]: v
+            for k, v in state_dict.items()
+            if k.startswith(encoder_prefix)
+        }
+        backbone.encoder.load_state_dict(encoder_sd, strict=True)
+    elif any(k.startswith(backbone_prefix) for k in state_dict):
+        backbone_sd = {
+            k[len(backbone_prefix) :]: v
+            for k, v in state_dict.items()
+            if k.startswith(backbone_prefix)
+        }
+        backbone.load_state_dict(backbone_sd, strict=True)
+    else:
+        backbone.encoder.load_state_dict(state_dict, strict=True)
+
+    logger.info(f"Loaded backbone weights for '{backbone_name}' from {checkpoint_path}")
+
+
 def build_backbone(
     backbone_name: str,
     dinov3_checkpoint_path: str | None = None,
     device: torch.device | None = None,
+    backbone_checkpoint_path: str | None = None,
 ) -> Backbone:
     backbone_cls = BACKBONE_REGISTRY[backbone_name]
 
-    if backbone_name in LOCAL_CHECKPOINT_BACKBONES:
-        bkb = backbone_cls(checkpoint_path=dinov3_checkpoint_path)
-    else:
-        bkb = backbone_cls()
+    bkb = backbone_cls()
+
+    if backbone_checkpoint_path is not None:
+        load_backbone_weights_from_checkpoint(
+            bkb, backbone_name, backbone_checkpoint_path
+        )
+    elif backbone_name in LOCAL_CHECKPOINT_BACKBONES:
+        if (
+            dinov3_checkpoint_path is not None
+            and Path(dinov3_checkpoint_path).is_file()
+        ):
+            load_backbone_weights_from_checkpoint(
+                bkb, backbone_name, dinov3_checkpoint_path
+            )
+        elif dinov3_checkpoint_path is not None:
+            logger.warning(
+                f"DINOv3 checkpoint not found at {dinov3_checkpoint_path}, "
+                "initializing random weights."
+            )
+        else:
+            logger.info("No DINOv3 checkpoint configured; initializing random weights.")
 
     if device is not None:
         return bkb.to(device)

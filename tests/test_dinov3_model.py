@@ -13,19 +13,62 @@ from plant_pheno.core.backbone import build_backbone
 from plant_pheno.train.factory import build_pipeline_optimizer
 
 
-def test_build_backbone_passes_checkpoint_to_dinov3(monkeypatch):
+def test_build_backbone_loads_dinov3_fallback_checkpoint(monkeypatch, tmp_path):
     received = {}
+    ckpt_file = tmp_path / "weights.pth"
+    ckpt_file.write_bytes(b"stub")
 
     class RecordingBackbone:
-        def __init__(self, checkpoint_path=None):
-            received["checkpoint_path"] = checkpoint_path
+        pass
+
+    def fake_load(bkb, backbone_name, checkpoint_path):
+        received["bkb"] = bkb
+        received["backbone_name"] = backbone_name
+        received["checkpoint_path"] = checkpoint_path
 
     monkeypatch.setitem(BACKBONE_REGISTRY, "dinov3", RecordingBackbone)
+    monkeypatch.setattr(
+        "plant_pheno.core.backbone.load_backbone_weights_from_checkpoint", fake_load
+    )
 
-    backbone = build_backbone("dinov3", "weights.pth")
+    backbone = build_backbone("dinov3", str(ckpt_file))
 
     assert isinstance(backbone, RecordingBackbone)
-    assert received["checkpoint_path"] == "weights.pth"
+    assert received == {
+        "bkb": backbone,
+        "backbone_name": "dinov3",
+        "checkpoint_path": str(ckpt_file),
+    }
+
+
+def test_build_backbone_prefers_backbone_checkpoint_over_dinov3_fallback(
+    monkeypatch, tmp_path
+):
+    received = []
+    fallback_ckpt = tmp_path / "dinov3_base.pth"
+    fallback_ckpt.write_bytes(b"base")
+    tuned_ckpt = tmp_path / "tuned.pth"
+    tuned_ckpt.write_bytes(b"tuned")
+
+    class RecordingBackbone:
+        pass
+
+    def fake_load(bkb, backbone_name, checkpoint_path):
+        received.append((bkb, backbone_name, checkpoint_path))
+
+    monkeypatch.setitem(BACKBONE_REGISTRY, "dinov3", RecordingBackbone)
+    monkeypatch.setattr(
+        "plant_pheno.core.backbone.load_backbone_weights_from_checkpoint", fake_load
+    )
+
+    backbone = build_backbone(
+        "dinov3",
+        dinov3_checkpoint_path=str(fallback_ckpt),
+        backbone_checkpoint_path=str(tuned_ckpt),
+    )
+
+    assert isinstance(backbone, RecordingBackbone)
+    assert received == [(backbone, "dinov3", str(tuned_ckpt))]
 
 
 @pytest.mark.parametrize("backbone_name", ["efficientnet", "bioclip", "bioclip2"])
