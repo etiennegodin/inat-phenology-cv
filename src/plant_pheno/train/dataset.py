@@ -238,7 +238,10 @@ def reduce_dataset(
 
 
 def build_full_dataset(
-    configs: Config, transforms: tuple[Compose, Compose], seed: int = 42
+    configs: Config,
+    transforms: tuple[Compose, Compose],
+    cache_images=False,
+    seed: int = 42,
 ) -> list[tuple[int, UncachedPhenologyDataset]]:
     """Build split-aware streaming datasets for embedding-cache generation.
 
@@ -249,7 +252,7 @@ def build_full_dataset(
       when ``cache_views > 1``.
     """
     train_df, _ = _prepare_build_dataset(
-        configs, configs.dataset_params.train_split, cache_images=False
+        configs, configs.dataset_params.train_split, cache_images=cache_images
     )
 
     if getattr(configs, "test", False):
@@ -261,10 +264,10 @@ def build_full_dataset(
         )
 
     val_df, _ = _prepare_build_dataset(
-        configs, configs.dataset_params.val_split, cache_images=False
+        configs, configs.dataset_params.val_split, cache_images=cache_images
     )
     test_df, _ = _prepare_build_dataset(
-        configs, configs.dataset_params.test_split, cache_images=False
+        configs, configs.dataset_params.test_split, cache_images=cache_images
     )
 
     train_transform, val_transform = transforms
