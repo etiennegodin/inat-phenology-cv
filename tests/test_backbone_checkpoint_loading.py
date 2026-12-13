@@ -14,7 +14,7 @@ def _make_dinov3_params(**overrides) -> ModelParams:
     defaults = {
         "backbone": "dinov3",
         "architecture": "mil_pooling",
-        "start_unfreezed": 1,
+        "start_unfreezed": 0,
     }
     defaults.update(overrides)
     return ModelParams(**defaults)

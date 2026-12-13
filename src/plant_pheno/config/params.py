@@ -119,7 +119,7 @@ class ModelConfig:
 
     backbone: str = "bioclip"
     architecture: str = "mil_pooling"
-    start_unfreezed: int = 1
+    start_unfreezed: int = 0
     backbone_checkpoint_path: str | None = None
     warm_start_head: bool = False
     dinov3: DinoV3Params = field(default_factory=DinoV3Params)
@@ -226,7 +226,7 @@ class ModelParams:
     # -- Shared ----------------------------------------------------------------
     backbone: str
     architecture: str = "mil_pooling"
-    start_unfreezed: int = 1
+    start_unfreezed: int = 0
     backbone_checkpoint_path: str | None = None
     warm_start_head: bool = False
     dinov3: DinoV3Params = field(default_factory=DinoV3Params)

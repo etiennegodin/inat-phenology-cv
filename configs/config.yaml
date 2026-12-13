@@ -46,7 +46,7 @@ train:
 
 model:
   backbone: bioclip
-  start_unfreezed: 1
+  start_unfreezed: 0
   backbone_checkpoint_path: null
   warm_start_head: false
   dinov3:
