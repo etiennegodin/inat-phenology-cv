@@ -29,6 +29,7 @@ from .config import (
     resolved_container,
     scheduler_params_from_cfg,
     training_params_from_cfg,
+    val_params_from_cfg,
 )
 from .config.choices import format_available_choices, validate_config_choices
 from .core.device import get_device, set_device
@@ -321,6 +322,7 @@ def inference_cmd(cfg: DictConfig):
 def val_cmd(cfg: DictConfig):
     runtime = cfg_to_runtime(cfg)
     print("Connecting to mlflow")
+    device = set_device(cfg.val.device)
     mlflow.set_tracking_uri(resolve_uri())
     device = set_device(cfg.val.device)
     model_uri = f"models:/{cfg.val.model_name}/{cfg.val.model_version}"
@@ -334,34 +336,32 @@ def val_cmd(cfg: DictConfig):
         model = mlflow.pyfunc.load_model(model_uri)
         python_model: PhenologyModel = model._model_impl.python_model.model
 
-    datasets = build_datasets(
-        runtime, python_model.backbone.get_transforms(), seed=cfg.seed
-    )
-    _, val_loader, _ = build_pipeline_dataloaders(
-        datasets, runtime.dataloaders_params, seed=cfg.seed
-    )
+    backbone_name = python_model.params.backbone
 
-    pos_weights = get_pos_weights(datasets[0], runtime.dataset_params, device)
-    criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weights, reduction="none")
+    training_params = training_params_from_cfg(cfg, best_objective=1e-5)
+    val_params = val_params_from_cfg(cfg)
+
+    data = build_data_pipeline(runtime, backbone_name, device, seed=cfg.seed)
 
     eval_metrics, _, _ = train.evaluate(
         model=python_model,
-        dataloader=val_loader,
-        criterion=criterion,
+        dataloader=data.val_loader,
+        criterion=data.criterion,
         device=device,
         epoch=0,
-        pos_ratios=get_pos_ratios(datasets[1]),
+        pos_ratios=training_params.pos_ratios,
+        use_cached=False,
     )
     from pprint import pprint
 
     pprint(eval_metrics)
 
-    if not cfg.val.no_db:
-        eval_db_path = cfg.val.eval_db_path or runtime.paths_params.eval_db_path
+    if not val_params.no_db:
+        eval_db_path = val_params.eval_db_path or cfg.paths_params.eval_db_path
         eval_id = log_model_evaluation(
             eval_db_path=eval_db_path,
-            model_name=cfg.val.model_name,
-            model_version=cfg.val.model_version,
+            model_name=val_params.model_name,
+            model_version=val_params.model_version,
             dataset_path=runtime.paths_params.db_path,
             dataset_table=runtime.dataset_params.val_split,
             seed=cfg.seed,
@@ -397,7 +397,42 @@ def options_cmd(cfg: DictConfig):
 
 @_command("test")
 def test_cmd(cfg: DictConfig):
-    print("test command is not implemented")
+    runtime = cfg_to_runtime(cfg)
+    print("Connecting to mlflow")
+    mlflow.set_tracking_uri(resolve_uri())
+    device = set_device(cfg.val.device)
+    model_uri = f"models:/{cfg.val.model_name}/{cfg.val.model_version}"
+
+    try:
+        python_model: PhenologyModel = mlflow.pytorch.load_model(
+            model_uri, map_location=device
+        )
+        python_model.to(device)
+    except MlflowException:
+        model = mlflow.pyfunc.load_model(model_uri)
+        python_model: PhenologyModel = model._model_impl.python_model.model
+
+    datasets = build_datasets(
+        runtime, python_model.backbone.get_transforms(), seed=cfg.seed
+    )
+    _, _, test_loader = build_pipeline_dataloaders(
+        datasets, runtime.dataloaders_params, seed=cfg.seed
+    )
+
+    pos_weights = get_pos_weights(datasets[0], runtime.dataset_params, device)
+    criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weights, reduction="none")
+
+    eval_metrics, _, _ = train.evaluate(
+        model=python_model,
+        dataloader=test_loader,
+        criterion=criterion,
+        device=device,
+        epoch=0,
+        pos_ratios=get_pos_ratios(datasets[1]),
+    )
+    from pprint import pprint
+
+    pprint(eval_metrics)
 
 
 @_command("status")

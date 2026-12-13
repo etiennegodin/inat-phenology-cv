@@ -147,6 +147,20 @@ def optimizer_params_from_cfg(
     return OptimizerParams(base_lr=base_lr)
 
 
+def val_params_from_cfg(cfg: DictConfig | AppConfig, **overrides: Any) -> ValParams:
+    data = resolved_container(cfg)
+    model_name = overrides.get("model_name", data["val"]["model_name"])
+    model_version = overrides.get("model_version", data["val"]["model_version"])
+    eval_db_path = overrides.get("eval_db_path", data["val"]["eval_db_path"])
+    no_db = overrides.get("no_db", data["val"]["no_db"])
+    return ValParams(
+        model_name=model_name,
+        model_version=model_version,
+        eval_db_path=eval_db_path,
+        no_db=no_db,
+    )
+
+
 def scheduler_params_from_cfg(
     cfg: DictConfig | AppConfig, **overrides: Any
 ) -> SchedulerParams:

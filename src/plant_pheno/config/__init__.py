@@ -17,6 +17,7 @@ from .hydra_conf import (
     resolved_container,
     scheduler_params_from_cfg,
     training_params_from_cfg,
+    val_params_from_cfg,
 )
 from .loader import Config
 from .params import (
@@ -82,4 +83,5 @@ __all__ = [
     "OPTUNA_SAMPLERS",
     "DinoV3Params",
     "CacheParams",
+    "val_params_from_cfg",
 ]
