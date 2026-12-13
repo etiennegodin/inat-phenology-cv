@@ -4,7 +4,6 @@ import json
 import logging
 import shutil
 import time
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -139,12 +138,6 @@ def execute(
         else [(0, dataset_or_views)]
     )
 
-    dataloader_params = replace(
-        configs.dataloaders_params,
-        num_workers=0,
-        persistent_workers=False,
-    )
-
     logger.info(
         f"Caching '{cache_schema.model_kind}' embeddings for "
         f"'{cache_schema.model_backbone}' "
@@ -162,7 +155,7 @@ def execute(
             for view_idx, ds in view_datasets:
                 generator = torch.Generator().manual_seed(seed + view_idx)
                 dataloader = build_single_dataloader(
-                    params=dataloader_params,
+                    params=configs.dataloaders_params,
                     dataset=ds,
                     generator=generator,
                     shuffle=False,
