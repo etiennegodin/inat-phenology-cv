@@ -2,7 +2,7 @@
 
 ## Source and scope
 
-The v1 dataset is built from [iNaturalist Research-grade Observations](https://doi.org/10.15468/ab3s5x) accessed via GBIF (download `0000707-261110092616502`, 2026-11-10) using the [`inat_dataset_tools`](../external/inat_dataset_tools/README.md) SQL and ingestion pipeline together with [`plant_pheno.data.gbif_dataset`](../src/plant_pheno/data/gbif_dataset.py).
+The v1 dataset is built from [iNaturalist Research-grade Observations](https://doi.org/10.15468/ab3s5x) accessed via GBIF (download [0000707-261110092616502](https://www.gbif.org/occurrence/download/0000707-261110092616502), 2026-11-10) using the [`inat_dataset_tools`](../external/inat_dataset_tools/README.md) SQL and ingestion pipeline together with [`plant_pheno.data.gbif_dataset`](../src/plant_pheno/data/gbif_dataset.py).
 
 The raw GBIF Darwin Core archive contains **8,654,994** occurrence records matching:
 
