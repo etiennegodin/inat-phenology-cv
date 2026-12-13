@@ -57,6 +57,17 @@ WHERE s.split IN ('train', 'val', 'test')
   AND split_part(m."references", '/', 3) = 'www.inaturalist.org'
   AND TRY_CAST(split_part(m.identifier, '/', -2) AS BIGINT) IS NOT NULL;
 
+CREATE OR REPLACE TABLE dataset.photo_observations_tests AS
+SELECT DISTINCT
+    TRY_CAST(split_part(m.identifier, '/', -2) AS BIGINT) AS photo_id,
+    s.gbifID,
+    s.split
+FROM sources.gbif_multimedia AS m
+JOIN dataset.all_splits AS s USING (gbifID)
+WHERE split IN ('test_species', 'test_geo_1', 'test_geo_2', 'test_geo_3', 'test_geo_4')
+  AND m.format IN ('image/jpeg', 'image/png')
+  AND split_part(m."references", '/', 3) = 'www.inaturalist.org'
+  AND TRY_CAST(split_part(m.identifier, '/', -2) AS BIGINT) IS NOT NULL;
 
 
 CREATE OR REPLACE VIEW dataset.train_label_hist AS

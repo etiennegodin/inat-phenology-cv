@@ -1,6 +1,6 @@
 paths:
   db_path: datasets/gbif_cv_pheno/test_photos.duckdb
-  photos_dir: datasets/gbif_cv_pheno/data/tests
+  photos_dir: datasets/gbif_cv_pheno/photos/tests
   features_dir: datasets/gbif_cv_pheno/exports
   query_dir: queries/gbif/inat_ingest
   extensions: [httpfs]

@@ -4,7 +4,7 @@ SELECT DISTINCT
     CAST(gbifID AS BIGINT) AS gbifID,
     CAST(split AS VARCHAR) AS split
 FROM sources.core_photo_observations
-WHERE split IN ('test_species', 'test_geo1', 'test_geo2', 'test_geo3', 'test_geo4');
+WHERE split IN ('test_species', 'test_geo_1', 'test_geo_2', 'test_geo_3', 'test_geo_4');
 
 CREATE OR REPLACE TABLE main.to_ingest AS
 SELECT DISTINCT photo_id
