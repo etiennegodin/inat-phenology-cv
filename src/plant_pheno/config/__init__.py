@@ -11,13 +11,13 @@ from .hydra_conf import (
     CONFIG_DIR,
     AppConfig,
     cfg_to_runtime,
+    eval_params_from_cfg,
     model_params_from_cfg,
     optimizer_params_from_cfg,
     register_config_store,
     resolved_container,
     scheduler_params_from_cfg,
     training_params_from_cfg,
-    val_params_from_cfg,
 )
 from .loader import Config
 from .params import (
@@ -26,6 +26,7 @@ from .params import (
     DataLoadersParams,
     DatasetParams,
     DinoV3Params,
+    EvalParams,
     FineTuneParams,
     InferenceParams,
     IngestPhotosParams,
@@ -38,7 +39,6 @@ from .params import (
     SchedulerParams,
     TrainConfig,
     TrainingParams,
-    ValParams,
 )
 from .registry import OPTUNA_PRUNERS, OPTUNA_SAMPLERS
 from .search_spaces import SEARCH_SPACES
@@ -68,7 +68,7 @@ __all__ = [
     "HardwareProfile",
     "FineTuneParams",
     "CleanlabParams",
-    "ValParams",
+    "EvalParams",
     "PredictParams",
     "ProgressiveUnfreezingConfig",
     "cfg_to_runtime",
@@ -83,5 +83,5 @@ __all__ = [
     "OPTUNA_SAMPLERS",
     "DinoV3Params",
     "CacheParams",
-    "val_params_from_cfg",
+    "eval_params_from_cfg",
 ]

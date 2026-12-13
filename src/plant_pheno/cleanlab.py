@@ -28,6 +28,7 @@ from .train import (
     build_pipeline_dataloaders,
     build_pipeline_optimizer,
     build_scheduler,
+    evaluate,
     workflow,
 )
 from .train.dataset import (
@@ -37,7 +38,6 @@ from .train.dataset import (
     resolve_cache_decision,
 )
 from .utils import get_pos_ratios, get_pos_weights
-from .val import execute as val_execute
 
 logger = logging.getLogger(__name__)
 
@@ -362,6 +362,8 @@ def run_cleanlab_cv(
 ) -> dict[str, Any]:
     """Executes the full K-Fold cross-validation loop and
     runs Cleanlab issue detection."""
+    raise NotImplementedError("Val workflow change")
+    # TODO
     import mlflow
 
     config = cfg_to_runtime(cfg)
@@ -497,7 +499,7 @@ def run_cleanlab_cv(
                 )
 
                 # Out-of-fold inference on validation set
-                fold_obs_ids, fold_labels, fold_preds = val_execute(
+                fold_obs_ids, fold_labels, fold_preds = evaluate(
                     model=model,
                     dataloader=val_loader,
                     device=device,

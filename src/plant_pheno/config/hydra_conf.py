@@ -14,6 +14,7 @@ from .params import (
     DataLoadersParams,
     DatasetParams,
     DinoV3Params,
+    EvalParams,
     FineTuneParams,
     ModelConfig,
     ModelParams,
@@ -23,7 +24,6 @@ from .params import (
     SchedulerParams,
     TrainConfig,
     TrainingParams,
-    ValParams,
 )
 from .system import resolve_hardware_profile
 
@@ -45,7 +45,7 @@ class AppConfig:
     model: ModelConfig = field(default_factory=ModelConfig)
     train: TrainConfig = field(default_factory=TrainConfig)
     tune: FineTuneParams = field(default_factory=FineTuneParams)
-    val: ValParams = field(default_factory=ValParams)
+    eval: EvalParams = field(default_factory=EvalParams)
     predict: PredictParams = field(default_factory=PredictParams)
     cleanlab: CleanlabParams = field(default_factory=CleanlabParams)
 
@@ -147,13 +147,15 @@ def optimizer_params_from_cfg(
     return OptimizerParams(base_lr=base_lr)
 
 
-def val_params_from_cfg(cfg: DictConfig | AppConfig, **overrides: Any) -> ValParams:
+def eval_params_from_cfg(cfg: DictConfig | AppConfig, **overrides: Any) -> EvalParams:
     data = resolved_container(cfg)
-    model_name = overrides.get("model_name", data["val"]["model_name"])
-    model_version = overrides.get("model_version", data["val"]["model_version"])
-    eval_db_path = overrides.get("eval_db_path", data["val"]["eval_db_path"])
-    no_db = overrides.get("no_db", data["val"]["no_db"])
-    return ValParams(
+    split = overrides.get("split", data["eval"]["split"])
+    model_name = overrides.get("model_name", data["eval"]["model_name"])
+    model_version = overrides.get("model_version", data["eval"]["model_version"])
+    eval_db_path = overrides.get("eval_db_path", data["eval"]["eval_db_path"])
+    no_db = overrides.get("no_db", data["eval"]["no_db"])
+    return EvalParams(
+        split=split,
         model_name=model_name,
         model_version=model_version,
         eval_db_path=eval_db_path,

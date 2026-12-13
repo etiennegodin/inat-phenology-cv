@@ -54,7 +54,8 @@ class CleanlabParams:
 
 
 @dataclass
-class ValParams:
+class EvalParams:
+    split: str = "val"
     model_name: str = "cv_inat"
     model_version: int = 1
     device: str = "cuda"
