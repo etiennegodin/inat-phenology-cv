@@ -88,7 +88,7 @@ WHERE "genusKey" IN (
 );
 
 -- create test set
-CREATE OR REPLACE TABLE tests.species AS
+CREATE OR REPLACE TABLE tests.species_candidates AS
 SELECT
     gbifID,
     label,
@@ -99,10 +99,10 @@ WHERE test_species_set IS TRUE;
 
 -- label distribution
 CREATE OR REPLACE VIEW tests.species_label_hist AS
-SELECT * FROM histogram(tests.species, label, bin_count := 52, technique := 'auto');
+SELECT * FROM histogram(tests.species_candidates, label, bin_count := 52, technique := 'auto');
 
 CREATE OR REPLACE TABLE tests.species_stats AS
-SELECT * FROM test_set_stats('tests.species');
+SELECT * FROM test_set_stats('tests.species_candidates');
 
 CREATE OR REPLACE VIEW tests.species_dist AS
 SELECT
@@ -113,4 +113,4 @@ SELECT
     COUNT (DISTINCT "genusKey"),
     COUNT (DISTINCT "speciesKey")
 
-FROM tests.species;
+FROM tests.species_candidates;

@@ -1,0 +1,11 @@
+db_path: ../datasets/gbif_cv_pheno/test_photos.duckdb
+lineage: false
+sources:
+  - name: core_photo_observations
+    path: ../datasets/gbif_cv_pheno/gbif_cv_pheno_v2.duckdb
+    kind: duckdb
+    table: dataset.photo_observations
+features:
+  dir: ../queries/gbif/ingest
+  steps:
+    - 04_sync_photo_queue_tests

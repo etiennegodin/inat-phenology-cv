@@ -1,0 +1,41 @@
+{
+  "all_split_observer_overlap_groups": 2121,
+  "assignment_count": 106634,
+  "challenge_membership_sources": {
+    "test_geo_1": "tests.geo1",
+    "test_geo_2": "tests.geo2",
+    "test_geo_3": "tests.geo3",
+    "test_geo_4": "tests.geo4",
+    "test_species": "tests.species"
+  },
+  "core_membership_source": "train.candidates_capped",
+  "core_observer_overlap_groups": 0,
+  "created_at": "2026-12-13T02:41:50.602432+00:00",
+  "dataset_version": "gbif_cv_pheno_v2_splits",
+  "manifest_path": "manifests/gbif_cv_pheno_v2_splits.parquet",
+  "manifest_sha256": "d7b70888f7a9a902aa76e29e0052039faeb7bf4ebd8613825e4992cd06386f05",
+  "method": "nested_stratified_group_k_fold",
+  "source_database": "datasets/gbif_cv_pheno/gbif_cv_pheno_v2.duckdb",
+  "source_id": "gbif-cv-pheno-v2",
+  "split_counts": {
+    "test": 7301,
+    "test_geo_1": 7300,
+    "test_geo_2": 7300,
+    "test_geo_3": 7300,
+    "test_geo_4": 7300,
+    "test_species": 7300,
+    "train": 50886,
+    "val": 11947
+  },
+  "split_protocol": {
+    "algorithm": "nested StratifiedGroupKFold",
+    "candidate_order": "gbifID ascending",
+    "candidate_table": "train.candidates_capped",
+    "grouping": "recordedBy",
+    "inner_n_splits": 5,
+    "inner_random_state": 43,
+    "outer_n_splits": 10,
+    "outer_random_state": 42,
+    "stratification": "array_to_string(label, '_')"
+  }
+}
