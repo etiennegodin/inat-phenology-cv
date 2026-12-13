@@ -232,3 +232,4 @@ _*.py
 _*.sql
 
 notebooks/_local/
+!colab_ssh.sh
