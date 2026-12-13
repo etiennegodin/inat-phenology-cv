@@ -1,4 +1,4 @@
-db_path: ../datasets/gbif_cv_pheno/gbif_cv_pheno_v2.duckdb
+db_path: ../datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb
 extensions:
   - spatial
 lineage: true

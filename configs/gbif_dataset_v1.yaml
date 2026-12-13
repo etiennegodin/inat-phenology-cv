@@ -33,6 +33,7 @@ stage:
     - tests/00_schema
     - tests/01_species
     - tests/02_geo
+    - tests/03_commit
     - train/01_pre
 features:
   dir: ../queries/gbif
