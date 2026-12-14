@@ -7,7 +7,7 @@ dataset:
     cache:
         enable: true
         cache_views: 1
-        cache_to_layer: 2
+        cache_to_layer: 4
 
 dataloaders:
     max_images: 256
