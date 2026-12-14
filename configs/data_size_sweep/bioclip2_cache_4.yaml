@@ -1,19 +1,21 @@
 # @package _global_
-experiment:
-  name: bioclip2_cache_2
 
 test: true
-model.backbone: bioclip2
-dataset.cache.enable: true
-dataset.cache.cache_views: 1
-dataset.cache.cache_to_layer: 2
+model:
+    backbone: bioclip2
+dataset:
+    cache:
+        enable: true
+        cache_views: 1
+        cache_to_layer: 2
 
-dataloaders.max_images: 256
-dataloaders.gradient_accumulation_steps: 4
+dataloaders:
+    max_images: 256
+    gradient_accumulation_steps: 4
 
 hydra:
   mode: MULTIRUN
   sweeper:
     params:
-      training.testing_fraction: 0.1,0.2,0.5
-      seed: 42,43,44
+        test_frac : 0.1,0.2,0.5
+        seed: 42,43,44

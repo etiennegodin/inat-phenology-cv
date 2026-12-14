@@ -1,16 +1,16 @@
 # @package _global_
-experiment:
-  name: bioclip_cache_1
-
 test: true
-model.backbone: bioclip
-dataset.cache.enable: true
-dataset.cache.cache_views: 1
-dataset.cache.cache_to_layer: 1
+model:
+    backbone: bioclip
+dataset:
+    cache:
+        enable: true
+        cache_views: 1
+        cache_to_layer: 1
 
 hydra:
   mode: MULTIRUN
   sweeper:
     params:
-      training.testing_fraction: 0.1,0.2,0.5
-      seed: 42,43,44
+        test_frac : 0.1,0.2,0.5
+        seed: 42,43,44
