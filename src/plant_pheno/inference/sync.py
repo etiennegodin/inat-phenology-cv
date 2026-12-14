@@ -97,7 +97,7 @@ class InatDataSynchronizer:
         return DuckDbSQL(con, Path(self.sql_dir) / "inat")
 
     def _fetch_stage_observations(self, obs_ids: list[int]):
-
+        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         with DuckDBAdapter(self.db_path) as con:
             sql_api = self._init_sql_api(con)
             sql_api.execute("init")
