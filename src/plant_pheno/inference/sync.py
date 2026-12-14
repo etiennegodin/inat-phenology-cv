@@ -19,7 +19,7 @@ from inat_dataset_tools.sql_pipeline.db.adapters.duckdb_adapter import DuckDBAda
 from pandas.core.api import DataFrame as DataFrame
 
 from ..config import OBSERVATIONS_FIELDS, IngestPhotosParams
-from ..utils import df_img_to_path
+from .urls import parse_observation_url
 
 logger = logging.getLogger(__name__)
 
@@ -73,12 +73,15 @@ class InatDataSynchronizer:
                 params=photos_params,
             )
 
-        # Construct images paths
-        df = df_img_to_path(photos_df, self.photo_target_dir, column_name="paths")
+        # Keep paths aligned with photo IDs, including fallback image extensions.
+        photos_df = photos_df.sort_values(
+            ["observation_id", "photo_id"], kind="stable"
+        ).reset_index(drop=True)
+        photos_df["paths"] = photos_df["photo_id"].map(self._photo_path)
 
         # Collapse df by observation
         df = (
-            df.groupby("observation_id")
+            photos_df.groupby("observation_id")
             .agg({"uuid": "first", "ancestor_ids": "first", "paths": list})
             .reset_index(drop=False)
             .sort_values(by="observation_id")
@@ -89,9 +92,16 @@ class InatDataSynchronizer:
         return df
 
     def _format_observations_ids(self, urls: list[str]) -> list[int]:
-        ids = [int(u.split(sep="/")[-1]) for u in urls]
+        ids = [parse_observation_url(url)[0] for url in urls]
         logger.debug(ids)
         return ids
+
+    def _photo_path(self, photo_id: int) -> str:
+        for extension in (".jpg", ".jpeg", ".png"):
+            path = Path(self.photo_target_dir) / f"{photo_id}{extension}"
+            if path.is_file():
+                return str(path)
+        return str(Path(self.photo_target_dir) / f"{photo_id}.jpg")
 
     def _init_sql_api(self, con):
         return DuckDbSQL(con, Path(self.sql_dir) / "inat")
@@ -153,8 +163,10 @@ class InatDataSynchronizer:
         missing = []
         local = []
         for p in df["photo_id"].to_list():
-            matches = list(Path(self.photo_target_dir).glob(f"{p}.*"))
-            if matches == []:
+            if (
+                self._photo_path(p).endswith(".jpg")
+                and not (Path(self.photo_target_dir) / f"{p}.jpg").is_file()
+            ):
                 missing.append(p)
             else:
                 local.append(p)

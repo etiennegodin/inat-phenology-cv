@@ -72,6 +72,9 @@ pip install -e "external/inat_dataset_tools[client,sql]"
 # inference only (the default): load a registered model and score observations
 pip install -e .
 
+# local browser app and API
+pip install -e ".[app]"
+
 # full stack: training, tuning, label audits
 pip install -e ".[train]"
 
@@ -101,6 +104,21 @@ By default, `predict` uses the latest registered version for the specified
 `predict.model_name`. Set `predict.model_version=<number>` to pin a specific
 version.
 
+<!-- TODO: replace with the exact predict example, including the URL argument. -->
+
+**Local browser app** (needs `[app]`): the app serves a small browser UI and JSON API
+around the same inference pipeline. It accepts one iNaturalist observation URL at
+a time and does not post annotations.
+
+```bash
+export MLFLOW_TRACKING_URI=http://localhost:5000
+inat-phenology-app
+# Open http://127.0.0.1:8000
+```
+
+The app binds to `127.0.0.1` by default and keeps model artifacts and the inference
+DuckDB on local disk. See [inference and deployment](docs/inference-and-deployment.md)
+for path overrides, photo-cache limits, and hosting considerations.
 
 **Training, caching, and experiments** (needs `[train]`):
 
@@ -137,6 +155,8 @@ Training expects the prepared GBIF Parquet splits and downloaded photos (or Hugg
 ```text
 src/plant_pheno/
 ├── cli.py            # torch_pipe entry point
+├── app.py            # local browser app and prediction API
+├── web/              # browser UI served by the app
 ├── cache/            # sharded 2-byte memmap embedding cache, schema, writer, re-keying helpers
 ├── config/           # Hydra composition, registry, search spaces, runtime & hardware resolution
 ├── core/             # backbone integration, MIL & cross-attention models, device, MLflow pyfunc wrapper

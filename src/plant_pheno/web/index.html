@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>iNaturalist Phenology Predictor</title>
+
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, sans-serif;
+        line-height: 1.5;
+        color: #202820;
+        background: #f4f7f2;
+      }
+
+      body {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 2rem 1rem 4rem;
+      }
+
+      h1, h2, h3, p { margin-top: 0; }
+      h1 { margin-bottom: 0.35rem; }
+      .intro, .hint, .meta { color: #536153; }
+      .panel, .label-card, .photo-card {
+        background: white;
+        border: 1px solid #d8e0d5;
+        border-radius: 12px;
+        padding: 1rem;
+      }
+
+      .panel { margin: 1.5rem 0; }
+      form { display: flex; gap: 0.65rem; }
+      input {
+        flex: 1;
+        min-width: 0;
+        padding: 0.75rem;
+        border: 1px solid #9da99b;
+        border-radius: 8px;
+        font: inherit;
+      }
+      button {
+        border: 0;
+        border-radius: 15px;
+        padding: 0.75rem 1rem;
+        background: #246b3a;
+        color: white;
+        font: inherit;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      button:disabled { opacity: 0.65; cursor: wait; }
+      [role="alert"] { color: #9d2525; }
+      .labels, .photos { display: grid; gap: 1rem; }
+      .labels { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+      .photos { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+      .label-card h3 { margin-bottom: 0.5rem; }
+      .label-result { font-weight: 700; }
+      .score-line { display: flex; justify-content: space-between; gap: 1rem; }
+      .meter, .attention-meter {
+        height: 0.65rem;
+        overflow: hidden;
+        border-radius: 999px;
+        background: #e7ece5;
+      }
+      .meter-fill, .attention-fill {
+        height: 100%;
+        background: #3a8850;
+        border-radius: inherit;
+      }
+      .threshold-line {
+        position: relative;
+        height: 0.3rem;
+        margin-top: -0.48rem;
+        border-left: 2px solid #253329;
+        pointer-events: none;
+      }
+      .photo-card img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 4 / 3;
+        object-fit: cover;
+        border-radius: 8px;
+        background: #edf0eb;
+      }
+      .attention { margin-top: 0.7rem; font-size: 0.85rem; }
+      .attention-row { margin-top: 0.4rem; }
+      .attention-meter { height: 0.4rem; }
+      .toolbar { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
+      .secondary { background: #526353; }
+      .hidden { display: none; }
+
+      @media (max-width: 600px) {
+        body { padding-top: 1rem; }
+        form { flex-direction: column; }
+        button { width: 100%; }
+      }
+
+      @media print {
+        :root { background: white; }
+        body { max-width: none; padding: 0; }
+        .panel, #input-panel, .print-button { display: none !important; }
+        .label-card, .photo-card { break-inside: avoid; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Plant phenology prediction</h1>
+      <p class="intro">Run the model on one iNaturalist observation and review its photo-level attention.</p>
+    </header>
+
+    <section class="panel" id="input-panel" aria-labelledby="input-title">
+      <h2 id="input-title">Observation URL</h2>
+      <form id="prediction-form">
+        <label class="hidden" for="observation-url">iNaturalist observation URL</label>
+        <input id="observation-url" name="url" type="url" required maxlength="2048"
+          placeholder="https://www.inaturalist.ca/observations/409673980">
+        <button id="submit-button" type="submit">Predict</button>
+      </form>
+      <p id="status" class="hint" role="status" aria-live="polite"></p>
+      <p id="error" role="alert" class="hidden"></p>
+    </section>
+
+    <main id="results" class="hidden">
+      <div class="toolbar">
+        <div>
+          <h2>Prediction for observation <span id="observation-id"></span></h2>
+          <p><a id="observation-link" target="_blank" rel="noopener noreferrer">Open observation on iNaturalist</a></p>
+          <p id="model-info" class="meta"></p>
+        </div>
+        <button class="secondary print-button" type="button" onclick="window.print()">Print results</button>
+      </div>
+
+      <p class="hint">Scores are model outputs, not calibrated probabilities. A label is shown as predicted when its score meets the model's threshold.</p>
+      <section aria-labelledby="labels-title">
+        <h2 id="labels-title">Phenology labels</h2>
+        <div id="labels" class="labels"></div>
+      </section>
+
+      <section aria-labelledby="photos-title">
+        <h2 id="photos-title">Observation photos and attention</h2>
+        <p class="hint">Attention shows how the model weighted each photo for a label; it is a model signal, not a guaranteed explanation.</p>
+        <div id="photos" class="photos"></div>
+      </section>
+    </main>
+
+    <script>
+      const form = document.querySelector("#prediction-form");
+      const submitButton = document.querySelector("#submit-button");
+      const statusElement = document.querySelector("#status");
+      const errorElement = document.querySelector("#error");
+      const resultsElement = document.querySelector("#results");
+      const classLabels = {
+        Flowering: "Flowering",
+        Fruiting: "Fruiting",
+        Flower_Budding: "Flower budding"
+      };
+
+      function createLabelCard(label) {
+        const card = document.createElement("article");
+        card.className = "label-card";
+        const title = document.createElement("h3");
+        title.textContent = classLabels[label.name] ?? label.name;
+        const result = document.createElement("p");
+        result.className = "label-result";
+        result.textContent = label.predicted ? "Predicted present" : "Not predicted";
+        const scoreLine = document.createElement("div");
+        scoreLine.className = "score-line";
+        const scoreTitle = document.createElement("span");
+        scoreTitle.textContent = "Model score";
+        const scoreValue = document.createElement("strong");
+        scoreValue.textContent = `${(label.score * 100).toFixed(1)}%`;
+        scoreLine.append(scoreTitle, scoreValue);
+        const meter = document.createElement("div");
+        meter.className = "meter";
+        meter.setAttribute("role", "img");
+        meter.setAttribute("aria-label", `Model score ${(label.score * 100).toFixed(1)} percent`);
+        const fill = document.createElement("div");
+        fill.className = "meter-fill";
+        fill.style.width = `${Math.max(0, Math.min(100, label.score * 100))}%`;
+        meter.append(fill);
+        const threshold = document.createElement("div");
+        threshold.className = "threshold-line";
+        threshold.style.marginLeft = `${Math.max(0, Math.min(100, label.threshold * 100))}%`;
+        const thresholdText = document.createElement("p");
+        thresholdText.className = "hint";
+        thresholdText.textContent = `Decision threshold: ${(label.threshold * 100).toFixed(1)}%`;
+        card.append(title, result, scoreLine, meter, threshold, thresholdText);
+        return card;
+      }
+
+      function createPhotoCard(photo, index) {
+        const card = document.createElement("article");
+        card.className = "photo-card";
+        const image = document.createElement("img");
+        image.src = photo.image_url;
+        image.alt = `Observation photo ${index + 1}`;
+        image.loading = "lazy";
+        card.append(image);
+        const attention = document.createElement("div");
+        attention.className = "attention";
+        for (const [name, weight] of Object.entries(photo.attention)) {
+          const row = document.createElement("div");
+          row.className = "attention-row";
+          const title = document.createElement("div");
+          title.className = "score-line";
+          title.textContent = `${classLabels[name] ?? name}: ${(weight * 100).toFixed(1)}% attention`;
+          const meter = document.createElement("div");
+          meter.className = "attention-meter";
+          const fill = document.createElement("div");
+          fill.className = "attention-fill";
+          fill.style.width = `${Math.max(0, Math.min(100, weight * 100))}%`;
+          meter.append(fill);
+          row.append(title, meter);
+          attention.append(row);
+        }
+        card.append(attention);
+        return card;
+      }
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        errorElement.textContent = "";
+        errorElement.classList.add("hidden");
+        resultsElement.classList.add("hidden");
+        statusElement.textContent = "Fetching observation photos and running the model…";
+        submitButton.disabled = true;
+        try {
+          const response = await fetch("/api/predict", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: form.elements.url.value })
+          });
+          const data = await response.json();
+          if (!response.ok) {
+            throw new Error(data.detail ?? "Prediction failed. Please try again.");
+          }
+          document.querySelector("#observation-id").textContent = data.observation_id;
+          const observationLink = document.querySelector("#observation-link");
+          observationLink.href = data.observation_url;
+          document.querySelector("#model-info").textContent =
+            `Model ${data.model_name}, version ${data.model_version}`;
+          const labels = document.querySelector("#labels");
+          labels.replaceChildren(...data.labels.map(createLabelCard));
+          const photos = document.querySelector("#photos");
+          photos.replaceChildren(...data.photos.map(createPhotoCard));
+          statusElement.textContent = "Prediction complete.";
+          resultsElement.classList.remove("hidden");
+        } catch (error) {
+          statusElement.textContent = "";
+          errorElement.textContent = error instanceof Error ? error.message : "Prediction failed.";
+          errorElement.classList.remove("hidden");
+        } finally {
+          submitButton.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>

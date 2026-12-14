@@ -1,14 +1,15 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import numpy as np
 
 from ..config import InferenceParams, IngestPhotosParams
 from .predictor import PhenologyPredictor
 from .sync import InatDataSynchronizer
 from .validator import records_to_dataframe, validate_records
 
-if TYPE_CHECKING:
-    import mlflow
+
+class ObservationNotPredictableError(ValueError):
+    """Raised when an observation cannot be converted into a valid model input."""
 
 
 class InatInferencePipeline:
@@ -18,7 +19,7 @@ class InatInferencePipeline:
     """
 
     def __init__(
-        self, sync: InatDataSynchronizer, predictor: mlflow.pyfunc.PythonModel
+        self, sync: InatDataSynchronizer, predictor: PhenologyPredictor
     ) -> None:
 
         self.sync = sync
@@ -44,7 +45,7 @@ class InatInferencePipeline:
         urls: list[str] | str,
         photos_params: IngestPhotosParams | None = None,
         rate: int = 10,
-    ):
+    ) -> tuple[np.ndarray, np.ndarray, list[dict[str, list[float]]]]:
         if isinstance(urls, str):
             urls = [urls]
         if photos_params is None:
@@ -59,6 +60,10 @@ class InatInferencePipeline:
 
         # 2. Validate requested observations
         validated_records = validate_records(df_records.to_dict(orient="records"))
+        if not validated_records:
+            raise ObservationNotPredictableError(
+                "No eligible flowering-plant observation with usable photos was found."
+            )
         df_validated = records_to_dataframe(validated_records)
 
         # 3. Run model inference & log to DuckDB

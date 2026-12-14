@@ -28,6 +28,7 @@ class PhenologyPredictor:
         self.model_name = model_name
         self.model_version = model_version
         self.db_path = db_path
+        self._loaded_model_uri: str | None = None
 
     def predict(
         self, df: pd.DataFrame
@@ -53,6 +54,9 @@ class PhenologyPredictor:
     def _load_model(
         self,
     ):
+        if self._loaded_model_uri is not None:
+            return
+
         mlflow.set_tracking_uri(resolve_uri())
         if self.model_version is None:
             versions = MlflowClient().search_model_versions(
@@ -66,11 +70,17 @@ class PhenologyPredictor:
                 )
             self.model_version = int(versions[0].version)
 
-        # Construct the model URI
-        self.model_uri = f"models:/{self.model_name}/{self.model_version}"
+        model_uri = f"models:/{self.model_name}/{self.model_version}"
+        model = mlflow.pyfunc.load_model(model_uri)
+        self.model_uri = model_uri
+        self.model = model
+        self._loaded_model_uri = model_uri
 
-        # Load the model
-        self.model = mlflow.pyfunc.load_model(self.model_uri)
+    @property
+    def class_thresholds(self) -> np.ndarray:
+        """Return the loaded model's per-class thresholds in ``CLASS_ORDER``."""
+        self._load_model()
+        return np.asarray(self.model._model_impl.python_model.class_thresholds)
 
     def _log_predictions(
         self,
