@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import gc
 import logging
+import os
 
 import mlflow
 import numpy as np
 import pandas as pd
+import torch
 from inat_dataset_tools.sql_pipeline.db.adapters.duckdb_adapter import DuckDBAdapter
 from mlflow import MlflowClient, MlflowException
 
@@ -66,11 +69,42 @@ class PhenologyPredictor:
                 )
             self.model_version = int(versions[0].version)
 
-        # Construct the model URI
-        self.model_uri = f"models:/{self.model_name}/{self.model_version}"
+        model_uri = f"models:/{self.model_name}/{self.model_version}"
+        try:
+            model = mlflow.pyfunc.load_model(model_uri)
+        except (torch.cuda.OutOfMemoryError, RuntimeError) as exc:
+            requested_device = os.getenv("MODEL_DEVICE", "auto").lower()
+            is_oom = isinstance(exc, torch.cuda.OutOfMemoryError) or (
+                isinstance(exc, RuntimeError) and "out of memory" in str(exc).lower()
+            )
+            if requested_device == "cuda" or not is_oom:
+                raise
+            logger.warning(
+                "CUDA out of memory loading %s; retrying on CPU.",
+                model_uri,
+                exc_info=exc,
+            )
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            prev_device = os.environ.get("MODEL_DEVICE")
+            os.environ["MODEL_DEVICE"] = "cpu"
+            try:
+                model = mlflow.pyfunc.load_model(model_uri)
+            finally:
+                if prev_device is None:
+                    os.environ.pop("MODEL_DEVICE", None)
+                else:
+                    os.environ["MODEL_DEVICE"] = prev_device
+        self.model_uri = model_uri
+        self.model = model
+        self._loaded_model_uri = model_uri
 
-        # Load the model
-        self.model = mlflow.pyfunc.load_model(self.model_uri)
+    @property
+    def class_thresholds(self) -> np.ndarray:
+        """Return the loaded model's per-class thresholds in ``CLASS_ORDER``."""
+        self._load_model()
+        return np.asarray(self.model._model_impl.python_model.class_thresholds)
 
     def _log_predictions(
         self,
