@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
+from typing import Any
 
 
 @dataclass
@@ -308,6 +309,12 @@ class ModelParams:
 
     def to_dict(self):
         return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ModelParams:
+        """Create ModelParams from a dictionary, ignoring unknown/legacy keys."""
+        allowed = {f.name for f in fields(cls) if f.init and not f.name.startswith("_")}
+        return cls(**{k: v for k, v in data.items() if k in allowed})
 
 
 @dataclass

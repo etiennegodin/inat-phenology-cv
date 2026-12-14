@@ -123,14 +123,16 @@ class Checkpoint:
             # If model params is not provided, read it back from checkpoint
             if model_params is None:
                 if "model_params" in checkpoint_dict:
-                    model_params = ModelParams(**checkpoint_dict["model_params"])
+                    model_params = ModelParams.from_dict(
+                        checkpoint_dict["model_params"]
+                    )
                 else:
                     raise ValueError(
                         "No model params provided and in checkpoint file - "
                         "Can't re-instanciate model to load state dict"
                     )
             elif isinstance(model_params, dict):
-                model_params = ModelParams(**model_params)
+                model_params = ModelParams.from_dict(model_params)
 
             # Full checkpoints already contain the entire model_state_dict;
             # clear ancestor weight paths so loading doesn't require the
