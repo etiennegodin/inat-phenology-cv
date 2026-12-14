@@ -33,6 +33,7 @@ class CachedEmbeddingSchema:
     preprocessing_sig: str
     dataset_manifest_hash: str
     schema_version: str = CACHE_SCHEMA_VERSION
+    dataset_splits: dict[str, dict[str, Any]] = field(default_factory=dict)
     cache_key: str = field(init=False)
     cache_dir: Path | None = field(init=False, default=None)
 
@@ -63,6 +64,7 @@ class CachedEmbeddingSchema:
         weights_hash: str = "pretrained",
         preprocessing_sig: str = "none",
         dataset_manifest_hash: str = "unknown",
+        dataset_splits: dict[str, dict[str, Any]] | None = None,
         torch_dtype: torch.dtype = dtype,
     ) -> CachedEmbeddingSchema:
         to_layer = cache_params.cache_to_layer
@@ -88,6 +90,7 @@ class CachedEmbeddingSchema:
             weights_hash=weights_hash,
             preprocessing_sig=preprocessing_sig,
             dataset_manifest_hash=dataset_manifest_hash,
+            dataset_splits=dataset_splits or {},
         )
 
     def cache_path(self, paths: PathsParams) -> Path:

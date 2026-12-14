@@ -25,6 +25,7 @@ from ..utils import cuda_cleanup
 from .constants import CACHE_SCHEMA_VERSION
 from .schema import CachedEmbeddingSchema
 from .utils import (
+    collect_dataset_split_metadata,
     compute_backbone_weights_hash,
     compute_dataset_manifest_hash,
     compute_preprocessing_signature,
@@ -87,6 +88,7 @@ def _resolve_schema(
         ),
         preprocessing_sig=compute_preprocessing_signature(transforms),
         dataset_manifest_hash=compute_dataset_manifest_hash(configs, seed),
+        dataset_splits=collect_dataset_split_metadata(configs),
         torch_dtype=torch_dtype,
     )
 

@@ -16,6 +16,7 @@ from plant_pheno.cache import (
     infer_dataset_name,
 )
 from plant_pheno.cache.helpers import rekey_cached_embeddings
+from plant_pheno.cache.utils import collect_dataset_split_metadata
 from plant_pheno.config import (
     CacheParams,
     DataLoadersParams,
@@ -796,6 +797,51 @@ def test_dataset_manifest_hash_ignores_test_subset_settings(tmp_path):
     assert compute_dataset_manifest_hash(full_config, seed=42) == (
         compute_dataset_manifest_hash(test_config, seed=123)
     )
+
+
+def test_collect_dataset_split_metadata_and_manifest_traceability(tmp_path):
+    (tmp_path / "v2_train.parquet").write_bytes(b"train-bytes")
+    (tmp_path / "v2_val.parquet").write_bytes(b"val")
+    configs = SimpleNamespace(
+        dataset_params=SimpleNamespace(
+            train_split="v2_train.parquet",
+            val_split="v2_val.parquet",
+            test_split="v2_test.parquet",
+        ),
+        paths_params=SimpleNamespace(data_root=str(tmp_path)),
+    )
+    splits = collect_dataset_split_metadata(configs)
+    assert splits["train_split"]["path"] == "v2_train.parquet"
+    assert splits["train_split"]["size_bytes"] == len(b"train-bytes")
+    assert len(splits["train_split"]["sha256"]) == 16
+    assert splits["val_split"]["path"] == "v2_val.parquet"
+    assert splits["test_split"] == {
+        "path": "v2_test.parquet",
+        "sha256": "missing",
+        "size_bytes": None,
+    }
+
+    base_schema = CachedEmbeddingSchema.from_params(
+        CacheParams(cache_to_layer=1, cache_views=1),
+        ModelParams(backbone="bioclip2", architecture="mil_pooling"),
+        dataset_manifest_hash="abc123",
+    )
+    traced_schema = CachedEmbeddingSchema.from_params(
+        CacheParams(cache_to_layer=1, cache_views=1),
+        ModelParams(backbone="bioclip2", architecture="mil_pooling"),
+        dataset_manifest_hash="abc123",
+        dataset_splits=splits,
+    )
+    assert traced_schema.cache_key == base_schema.cache_key
+    manifest = traced_schema.to_manifest_dict(
+        token_shape=[1, 1],
+        shard_max_bytes=1024,
+        num_shards=1,
+        total_observations=1,
+        total_images=1,
+        complete=True,
+    )
+    assert manifest["dataset_splits"] == splits
 
 
 def test_cached_data_pipeline_disables_workers_without_mutating_config(

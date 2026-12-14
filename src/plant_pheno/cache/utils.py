@@ -167,3 +167,33 @@ def compute_dataset_manifest_hash(configs: Config, seed: int) -> str:
             h.update(b"missing")
         h.update(b"\n")
     return h.hexdigest()[:16]
+
+
+def collect_dataset_split_metadata(configs: Config) -> dict[str, dict[str, Any]]:
+    """Collect split filenames, sizes, and SHA-256 digests for manifest traceability."""
+    dataset_params = configs.dataset_params
+    data_root = Path(configs.paths_params.data_root)
+    splits: dict[str, dict[str, Any]] = {}
+
+    for split_attr in ("train_split", "val_split", "test_split"):
+        split_name = getattr(dataset_params, split_attr, None)
+        if not split_name:
+            continue
+        split_path = data_root / split_name
+        if split_path.is_file():
+            h = hashlib.sha256()
+            with split_path.open("rb") as f:
+                while chunk := f.read(1024 * 1024):
+                    h.update(chunk)
+            splits[split_attr] = {
+                "path": str(split_name),
+                "sha256": h.hexdigest()[:16],
+                "size_bytes": split_path.stat().st_size,
+            }
+        else:
+            splits[split_attr] = {
+                "path": str(split_name),
+                "sha256": "missing",
+                "size_bytes": None,
+            }
+    return splits
