@@ -71,3 +71,81 @@ def test_resolve_resume_run_raises_when_no_run_matches(monkeypatch):
 
     with pytest.raises(ValueError):
         mlflow_helpers.resolve_resume_run("123", "missing")
+
+
+def test_run_training_logs_backbone_group_lrs_without_collision(monkeypatch):
+    from types import SimpleNamespace
+
+    import torch
+
+    from plant_pheno.config import (
+        Config,
+        ModelParams,
+        OptimizerParams,
+        SchedulerParams,
+        TrainingParams,
+    )
+    from plant_pheno.train import runner
+
+    logged_params: dict[str, str] = {}
+
+    def fake_log_params(params: dict):
+        for key, value in params.items():
+            str_val = str(value)
+            if key in logged_params and logged_params[key] != str_val:
+                raise AssertionError(
+                    f"Duplicate param {key!r} with differing values: "
+                    f"{logged_params[key]!r} vs {str_val!r}"
+                )
+            logged_params[key] = str_val
+
+    monkeypatch.setattr(runner.mlflow, "active_run", lambda: True)
+    monkeypatch.setattr(runner.mlflow, "log_params", fake_log_params)
+    monkeypatch.setattr(runner.mlflow, "log_dict", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(runner, "log_experiment_metadata", lambda **_kwargs: None)
+    monkeypatch.setattr(runner, "get_device", lambda: torch.device("cpu"))
+    monkeypatch.setattr(
+        runner,
+        "build_pipeline_model",
+        lambda *_args, **_kwargs: SimpleNamespace(),
+    )
+
+    param_a = torch.nn.Parameter(torch.zeros(2))
+    param_b = torch.nn.Parameter(torch.zeros(2))
+    optim_params = OptimizerParams(base_lr=1e-4)
+
+    def fake_build_optimizer(_model, params, backbone_decay=0.9):
+        return torch.optim.Adam(
+            [
+                {"name": "backbone", "params": [param_a], "lr": params.backbone_lr},
+                {
+                    "name": "backbone_block_10",
+                    "params": [param_b],
+                    "lr": params.backbone_lr * backbone_decay,
+                },
+            ]
+        )
+
+    monkeypatch.setattr(runner, "build_pipeline_optimizer", fake_build_optimizer)
+    monkeypatch.setattr(runner.workflow, "execute", lambda **_kwargs: None)
+
+    data = SimpleNamespace(
+        datasets=[SimpleNamespace(), SimpleNamespace()],
+        train_loader=[],
+        val_loader=[],
+        criterion=None,
+        pos_ratios=[0.5],
+    )
+    cfg = Config()
+    runner.run_training(
+        configs=cfg,
+        model_params=ModelParams(),
+        optim_params=optim_params,
+        scheduler_params=SchedulerParams(),
+        training_params=TrainingParams(),
+        data=data,
+    )
+
+    assert logged_params["backbone_lr"] == str(1e-5)
+    assert logged_params["backbone_group_lr"] == str(1e-5)
+    assert logged_params["backbone_block_10_group_lr"] == str(1e-5 * 0.9)

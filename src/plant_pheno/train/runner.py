@@ -90,7 +90,10 @@ def run_training(
         ]
         backbone_lr_params = {
             "unfrozen_backbone_blocks": [g["name"] for g in backbone_groups],
-            **{f"{g['name']}_lr": g["lr"] for g in backbone_groups},
+            **{
+                f"{g['name']}_group_lr": g.get("initial_lr", g["lr"])
+                for g in backbone_groups
+            },
         }
         mlflow.log_params(backbone_lr_params)
 
