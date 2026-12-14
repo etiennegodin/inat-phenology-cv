@@ -98,6 +98,9 @@ class TrainingState:
     classes_states: ClassesObjectiveState
     training_params: TrainingParams
     stages_states: list[StageUnfreezeState] = field(default_factory=list)
+    prev_pr_auc_macro: float | None = None
+    curr_pr_auc_macro: float | None = None
+    pr_auc_macro_decreased: bool = False
 
     @property
     def unlocked_stages(self) -> list[StageUnfreezeState]:
@@ -155,18 +158,18 @@ class TrainingState:
         self,
         classes_metric: list[float],
         min_delta: float = 0.0015,
+        pr_auc_macro: float | None = None,
     ) -> None:
         """Worst class still improving patience.
         Compares each class newest metric to previous best and updates staleness.
+        Also tracks whether overall pr_auc_macro decreased from the previous epoch.
 
         Args:
             classes_metric (list[float]): Current epoch metrics for each class
-            classes_states (tuple[list[float],list[int]]):
-            (best metric for this run, class staleness)
-
-        Returns:
-            tuple[list[float],list[int]]:
-            (best metric for this run, updated class staleness)
+            min_delta (float, optional): Minimum improvement threshold.
+            Defaults to 0.0015.
+            pr_auc_macro (float | None, optional):
+            Current epoch macro PR-AUC. Defaults to None.
         """
 
         # todo per class min_delta
@@ -182,18 +185,30 @@ class TrainingState:
             else:
                 self.classes_states.staleness[i] += 1
 
+        if pr_auc_macro is not None:
+            self.prev_pr_auc_macro = self.curr_pr_auc_macro
+            self.curr_pr_auc_macro = pr_auc_macro
+            self.pr_auc_macro_decreased = (
+                self.prev_pr_auc_macro is not None
+                and self.curr_pr_auc_macro < self.prev_pr_auc_macro
+            )
+
         logger.debug(self.classes_states)
 
     def stop_condition(self) -> bool:
-        """Evaluate staleness of each class and returns wether to stop
-
-        Args:
-            classes_patience (list[int]): stale_count for each class
-            stop_patience (int): stop_patience value for this run
+        """Evaluate staleness of each class and pr_auc_macro
+        regression to decide whether to stop.
 
         Returns:
             bool: Stop run boolean
         """
+        if self.pr_auc_macro_decreased:
+            logger.debug(
+                "Stop condition reached: pr_auc_macro decreased "
+                f"({self.prev_pr_auc_macro:.5f} -> {self.curr_pr_auc_macro:.5f})"
+            )
+            return True
+
         c = min(self.classes_states.staleness) >= self.training_params.stopping_patience
         if c:
             logger.debug(

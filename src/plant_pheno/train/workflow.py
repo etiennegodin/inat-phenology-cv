@@ -390,7 +390,8 @@ def execute(
         logger.debug(f"Eval metrics: {eval_metrics.pr_norm_excess_per_class()}")
 
         training_state.patience_counter(
-            classes_metric=eval_metrics.pr_norm_excess_per_class()
+            classes_metric=eval_metrics.pr_norm_excess_per_class(),
+            pr_auc_macro=eval_metrics.pr_auc_macro,
         )
 
         checkpoint_time = None
@@ -416,11 +417,18 @@ def execute(
             checkpoint_time = time.perf_counter() - t1
 
         if training_state.stop_condition():
-            logger.info(
-                f"Pr_excess did not improve. "
-                f"Patience: {training_state.classes_states} / "
-                f"{training_params.stopping_patience}"
-            )
+            if training_state.pr_auc_macro_decreased:
+                logger.info(
+                    f"pr_auc_macro decreased from previous epoch "
+                    f"({training_state.prev_pr_auc_macro:.5f} -> "
+                    f"{eval_metrics.pr_auc_macro:.5f})."
+                )
+            else:
+                logger.info(
+                    f"Pr_excess did not improve. "
+                    f"Patience: {training_state.classes_states} / "
+                    f"{training_params.stopping_patience}"
+                )
             logger.info("Early stopping threshold reached. Terminating training.")
             break
 
