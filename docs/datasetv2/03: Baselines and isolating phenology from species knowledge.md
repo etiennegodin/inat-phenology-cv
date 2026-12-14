@@ -37,12 +37,12 @@ How much of the model's skill is phenology read from pixels, and how much is a s
 - Minimum support per species for the within-species score? (This is the re-derived version of the old >300 rule, scoped to this test's subset only.)
 
 ## To-do / tests
-- [ ] Build rungs 1-4 (and metadata GBM) with train-only fitting and group-aware OOF.
-- [ ] Score the ladder on val, test, `test_geo`, `test_taxon`.
+- [ ] Build rungs 1-4 (and metadata GBM) with train-only fitting and group-aware OOF. ***
+- [ ] Score the ladder on val, test, `test_geo`, `test_taxon`. ***
 - [ ] Re-derive the per-species sufficiency threshold for this test's subset; plot observations retained vs threshold (moved from 01).
-- [ ] Within-species AUC for each model and for the baselines.
-- [ ] Compare backbones against the ladder, not just each other.
-- [ ] Run DINOv3 + CLAM-MB in Tier A so the backbone contrast has a constant aggregator.
+- [ ] Within-species AUC for each model and for the baselines. ***
+- [ ] Compare backbones against the ladder, not just each other. ***
+- [ ] Run DINOv3 + CLAM-MB in Tier A so the backbone contrast has a constant aggregator. **
 - [ ] Decide whether the species probe is worth the compute.
 
 ## Starter prompt for a new chat

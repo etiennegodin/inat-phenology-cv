@@ -368,9 +368,13 @@ def execute(
         epoch_scheduler_time = time.perf_counter() - t0
 
         if mlflow.active_run():
-            mlflow.log_metric("lr/backbone", float(current_lr[0]), step=epoch)
-            mlflow.log_metric("lr/attention", float(current_lr[1]), step=epoch)
-            mlflow.log_metric("lr/head", float(current_lr[2]), step=epoch)
+            for group, lr in zip(optimizer.param_groups, current_lr):
+                name = group.get("name")
+                if name:
+                    metric_name = (
+                        "lr/head" if name == "classifier_head" else f"lr/{name}"
+                    )
+                    mlflow.log_metric(metric_name, float(lr), step=epoch)
 
         eval_metrics, eval_profile, metrics_profile = evaluate(
             model=model,
