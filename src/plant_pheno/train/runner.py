@@ -46,7 +46,9 @@ def run_training(
     # 2. Build fresh trial components
     cache_to_layer = configs.dataset_params.cache.cache_to_layer if use_cached else None
     model = build_pipeline_model(device, model_params, cache_to_layer=cache_to_layer)
-    optimizer = build_pipeline_optimizer(model, optim_params)
+    optimizer = build_pipeline_optimizer(
+        model, optim_params, backbone_decay=training_params.backbone_decay
+    )
     scheduler = build_scheduler(optimizer, scheduler_params)
 
     if mlflow.active_run():
@@ -58,6 +60,17 @@ def run_training(
 
         mlflow.log_params(optim_params.to_dict())
         mlflow.log_dict(optim_params.to_dict(), "optim_params.json")
+
+        backbone_groups = [
+            g
+            for g in optimizer.param_groups
+            if g.get("name", "").startswith("backbone")
+        ]
+        backbone_lr_params = {
+            "unfrozen_backbone_blocks": [g["name"] for g in backbone_groups],
+            **{f"{g['name']}_lr": g["lr"] for g in backbone_groups},
+        }
+        mlflow.log_params(backbone_lr_params)
 
         mlflow.log_params(scheduler_params.to_dict())
         mlflow.log_dict(scheduler_params.to_dict(), "scheduler_params.json")

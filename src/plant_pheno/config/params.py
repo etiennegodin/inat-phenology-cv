@@ -85,7 +85,6 @@ class ProgressiveUnfreezingConfig:
     cooldown: int = 3
     max_stages: int = 3
     blocks_per_stage: int = 1
-    backbone_decay: float = 0.9
 
 
 @dataclass
@@ -98,6 +97,7 @@ class TrainConfig:
     log_step_interval: int = 10
     base_lr: float = 0.0001
     warmup_epochs: int = 3
+    backbone_decay: float = 0.9
     progressive_unfreezing: ProgressiveUnfreezingConfig = field(
         default_factory=ProgressiveUnfreezingConfig
     )
@@ -166,6 +166,7 @@ class TrainingParams:
 @dataclass
 class SchedulerParams:
     warmup_epochs: int = 3
+    backbone_decay: float = 0.9
     total_epoch: int = 10
 
     def to_dict(self):

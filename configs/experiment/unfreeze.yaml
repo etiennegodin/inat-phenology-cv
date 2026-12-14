@@ -1,9 +1,9 @@
 # @package _global_
 train:
+  backbone_decay: 0.9
   progressive_unfreezing:
     enabled: true
     patience: 3
     cooldown: 3
     max_stages: 3
     blocks_per_stage: 1
-    backbone_decay: 0.9

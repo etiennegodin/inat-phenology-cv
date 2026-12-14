@@ -126,7 +126,6 @@ def training_params_from_cfg(
     kwargs["unfreezing_cooldown"] = progressive["cooldown"]
     kwargs["max_stages"] = progressive["max_stages"]
     kwargs["block_per_stage"] = progressive["blocks_per_stage"]
-    kwargs["backbone_decay"] = progressive["backbone_decay"]
     kwargs.setdefault("seed", data["seed"])
     kwargs.setdefault(
         "starting_block", model.get("start_unfreezed", train.get("starting_block", 1))

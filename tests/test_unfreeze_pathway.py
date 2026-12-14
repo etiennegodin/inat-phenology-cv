@@ -304,3 +304,32 @@ def test_unfreeze_gradient_flow_and_weight_update():
     # Step optimizer and assert weights have updated
     optimizer.step()
     assert not torch.equal(test_param, initial_weights)
+
+
+def test_second_to_last_block_lr_smaller_than_last_block():
+    """Verify that with 2 initially unfrozen backbone layers (no progressive
+    unfreezing) and warmup, the second-to-last block receives a smaller LR
+    than the last block.
+    """
+    device = torch.device("cpu")
+    model_params = ModelParams(backbone="efficientnet", start_unfreezed=2)
+    model = build_pipeline_model(device, model_params)
+    optimizer = build_pipeline_optimizer(model, OptimizerParams(base_lr=1e-3))
+    scheduler = build_scheduler(optimizer, SchedulerParams(warmup_epochs=3))
+
+    blocks = model.backbone.get_trainable_blocks()
+    last_block_params = set(blocks[-1].parameters())
+    second_to_last_block_params = set(blocks[-2].parameters())
+
+    def get_param_lr(target_params):
+        for group in optimizer.param_groups:
+            if any(p in target_params for p in group["params"]):
+                return group["lr"]
+        raise AssertionError("Parameters not found in optimizer.param_groups")
+
+    # Step through warmup epochs
+    for _ in range(3):
+        last_lr = get_param_lr(last_block_params)
+        second_to_last_lr = get_param_lr(second_to_last_block_params)
+        assert second_to_last_lr < last_lr
+        scheduler.step()

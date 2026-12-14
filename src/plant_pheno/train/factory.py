@@ -114,7 +114,7 @@ def build_scheduler(optimizer: optim.Optimizer, params: SchedulerParams, eta_min
 
 
 def build_pipeline_optimizer(
-    model: nn.Module, params: OptimizerParams
+    model: nn.Module, params: OptimizerParams, backbone_decay: float = 0.9
 ) -> optim.Optimizer:
 
     if hasattr(model, "get_attention_params"):
@@ -131,18 +131,54 @@ def build_pipeline_optimizer(
             branch.head.parameters() for branch in model.branches
         )
 
+    backbone_groups = []
+    seen_param_ids: set[int] = set()
+    trainable_blocks = (
+        model.backbone.get_trainable_blocks()
+        if hasattr(model.backbone, "get_trainable_blocks")
+        else []
+    )
+    depth = 0
+    for block_idx in range(len(trainable_blocks) - 1, -1, -1):
+        block_params = [
+            p for p in trainable_blocks[block_idx].parameters() if p.requires_grad
+        ]
+        if not block_params:
+            continue
+        seen_param_ids.update(id(p) for p in block_params)
+        group_name = "backbone" if depth == 0 else f"backbone_block_{block_idx}"
+        backbone_groups.append(
+            {
+                "name": group_name,
+                "params": block_params,
+                "lr": params.backbone_lr * (backbone_decay**depth),
+            }
+        )
+        depth += 1
+
+    remaining_backbone_params = [
+        p
+        for p in model.backbone.encoder.parameters()
+        if p.requires_grad and id(p) not in seen_param_ids
+    ]
+    if remaining_backbone_params:
+        if backbone_groups:
+            backbone_groups[0]["params"].extend(remaining_backbone_params)
+        else:
+            backbone_groups.append(
+                {
+                    "name": "backbone",
+                    "params": remaining_backbone_params,
+                    "lr": params.backbone_lr,
+                }
+            )
+
     # to_do if branches should converge at different rates
     # build 3 separate attention param groups (branch.attention.parameters() per branch
     # each with its own named LR) instead of pooling.
     return optim.Adam(
         [
-            {
-                "name": "backbone",
-                "params": [
-                    p for p in model.backbone.encoder.parameters() if p.requires_grad
-                ],
-                "lr": params.backbone_lr,
-            },
+            *backbone_groups,
             {
                 "name": "attention",
                 "params": attention_params,
