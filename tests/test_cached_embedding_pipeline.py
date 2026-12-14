@@ -201,6 +201,9 @@ def test_partial_cached_forward_trains_only_uncached_tail(
                 tokens = block(tokens)
             return tokens[:, 1:] if use_patches else tokens[:, 0]
 
+        def log_trainable_blocks(self):
+            pass
+
     monkeypatch.setattr(
         model_module, "build_backbone", lambda *args, **kwargs: TinyBackbone()
     )
