@@ -1,17 +1,16 @@
 # @package _global_
 experiment:
-  name: bioclip2_cache_1
+  name: bioclip_cache_1
+
+test: true
+model.backbone: bioclip2
+dataset.cache.enable: true
+dataset.cache.cache_views: 1
+dataset.cache.cache_to_layer: 1
 
 hydra:
   mode: MULTIRUN
   sweeper:
     params:
-      model.backbone: bioclip2
-
-      dataset.cache.enable: true
-      dataset.cache.cache_views: 1
-      dataset.cache.cache_to_layer: 1
-
       training.testing_fraction: 0.1,0.2,0.5
       seed: 42,43,44
-      test: true
