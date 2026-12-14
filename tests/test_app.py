@@ -251,3 +251,451 @@ def test_sync_uses_existing_jpeg_or_png_extensions(tmp_path):
     assert sync._format_observations_ids(
         ["https://www.inaturalist.ca/observations/42"]
     ) == [42]
+
+
+def test_models_endpoint_lists_registered_models(tmp_path: Path):
+    from plant_pheno.app import ModelVersionInfo, RegisteredModelInfo
+
+    db_path = tmp_path / "inference.duckdb"
+    photo_dir = tmp_path / "photos"
+    photo_dir.mkdir()
+    settings = AppSettings(
+        inference_params=InferenceParams(
+            model_name="test-model",
+            model_version=4,
+            db_path=str(db_path),
+            photo_target_dir=str(photo_dir),
+            sql_dir="queries",
+        ),
+        photo_cache_dir=photo_dir,
+    )
+    pipeline = FakePipeline(str(db_path))
+    app = create_app(
+        settings=settings,
+        pipeline=pipeline,
+        model_lister=lambda: [
+            RegisteredModelInfo(
+                name="pheno-dinov3",
+                versions=[ModelVersionInfo(version=2, aliases=["prod"])],
+            )
+        ],
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/api/models")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["active_model_name"] == "test-model"
+    assert payload["active_model_version"] == 4
+    assert payload["models"][0]["name"] == "pheno-dinov3"
+    assert payload["models"][0]["versions"][0]["version"] == 2
+
+
+def test_prediction_switches_model_using_predictor_factory(app_setup, tmp_path: Path):
+    _, pipeline, photo_dir = app_setup
+    db_path = pipeline.db_path
+    settings = AppSettings(
+        inference_params=InferenceParams(
+            model_name="test-model",
+            model_version=4,
+            db_path=db_path,
+            photo_target_dir=str(photo_dir),
+            sql_dir="queries",
+        ),
+        photo_cache_dir=photo_dir,
+    )
+    created: list[tuple[str, int | None]] = []
+
+    def fake_factory(name: str, version: int | None, _db: str):
+        created.append((name, version))
+        return SimpleNamespace(
+            model_name=name,
+            model_version=version or 9,
+            model_uri=f"models:/{name}/{version or 9}",
+            class_thresholds=np.array([0.5, 0.5, 0.5]),
+        )
+
+    app = create_app(
+        settings=settings,
+        pipeline=pipeline,
+        predictor_factory=fake_factory,
+    )
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/predict",
+            json={
+                "url": "42",
+                "model_name": "other-model",
+                "model_version": 2,
+            },
+        )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert created == [("other-model", 2)]
+    assert data["model_name"] == "other-model"
+    assert data["model_version"] == 2
+    assert data["observation_id"] == 42
+
+
+def test_batch_prediction_streams_ndjson_with_mixed_results(app_setup):
+    import json
+
+    application, pipeline, _ = app_setup
+
+    with TestClient(application) as client:
+        response = client.post(
+            "/api/predict/batch",
+            json={
+                "urls": [
+                    "https://www.inaturalist.ca/observations/42",
+                    "https://example.com/bad/99",
+                ]
+            },
+        )
+
+    assert response.status_code == 200
+    events = [json.loads(line) for line in response.text.strip().splitlines()]
+    assert events[0]["type"] == "start"
+    assert events[0]["total"] == 2
+    assert events[1]["type"] == "item"
+    assert events[1]["status"] == "ok"
+    assert events[1]["result"]["observation_id"] == 42
+    assert events[2]["type"] == "item"
+    assert events[2]["status"] == "error"
+    assert events[3] == {"type": "done", "total": 2, "succeeded": 1, "failed": 1}
+    assert len(pipeline.urls) == 1
+
+
+def test_history_endpoints_return_saved_predictions_and_detail(app_setup):
+    application, pipeline, _ = app_setup
+    with duckdb.connect(pipeline.db_path) as con:
+        con.execute(
+            """
+            CREATE TABLE serving.models (
+                model_id INT PRIMARY KEY,
+                class_name VARCHAR,
+                model_name VARCHAR,
+                model_version INT,
+                model_uri VARCHAR,
+                thresholds FLOAT[]
+            )
+            """
+        )
+        con.execute(
+            """
+            CREATE TABLE serving.predictions (
+                observation_id BIGINT NOT NULL,
+                model_id INT NOT NULL,
+                raw_preds FLOAT[],
+                bin_preds INT[],
+                predicted_at TIMESTAMP DEFAULT now(),
+                PRIMARY KEY (observation_id, model_id)
+            )
+            """
+        )
+        con.execute(
+            """
+            CREATE TABLE serving.prediction_attention_weights (
+                observation_id BIGINT NOT NULL,
+                model_id INTEGER NOT NULL,
+                class_name VARCHAR NOT NULL,
+                weights FLOAT[],
+                predicted_at TIMESTAMP DEFAULT now(),
+                PRIMARY KEY (observation_id, model_id, class_name)
+            )
+            """
+        )
+        con.execute(
+            """
+            INSERT INTO serving.models
+            VALUES (1, NULL, 'test-model', 4, 'models:/test-model/4', [0.5, 0.4, 0.6])
+            """
+        )
+        con.execute(
+            """
+            INSERT INTO serving.predictions
+                (observation_id, model_id, raw_preds, bin_preds)
+            VALUES (42, 1, [0.8, 0.2, 0.7], [1, 0, 1])
+            """
+        )
+        con.executemany(
+            """
+            INSERT INTO serving.prediction_attention_weights
+                (observation_id, model_id, class_name, weights)
+            VALUES (?, ?, ?, ?)
+            """,
+            [
+                (42, 1, "Flowering", [0.7, 0.3]),
+                (42, 1, "Fruiting", [0.4, 0.6]),
+                (42, 1, "Flower_Budding", [0.2, 0.8]),
+            ],
+        )
+
+    with TestClient(application) as client:
+        list_res = client.get("/api/history")
+        detail_res = client.get(
+            "/api/history/42", params={"model_uri": "models:/test-model/4"}
+        )
+
+    assert list_res.status_code == 200
+    entries = list_res.json()["entries"]
+    assert len(entries) == 1
+    assert entries[0]["observation_id"] == 42
+    assert entries[0]["model_name"] == "test-model"
+
+    assert detail_res.status_code == 200
+    detail = detail_res.json()
+    assert detail["observation_id"] == 42
+    assert [p["photo_id"] for p in detail["photos"]] == [103, 104]
+    assert detail["photos"][0]["attention"]["Flowering"] == pytest.approx(0.7)
+
+
+def test_static_assets_are_served(app_setup):
+    application, _, _ = app_setup
+
+    with TestClient(application) as client:
+        css_res = client.get("/static/styles.css")
+        js_res = client.get("/static/app.js")
+
+    assert css_res.status_code == 200
+    assert js_res.status_code == 200
+    assert "--accent" in css_res.text
+    assert "/api/predict/batch" in js_res.text
+
+
+def test_batch_prediction_uses_chunked_execute_batch(tmp_path: Path):
+    import json
+
+    db_path = tmp_path / "inference.duckdb"
+    photo_dir = tmp_path / "photos"
+    photo_dir.mkdir()
+    with duckdb.connect(str(db_path)) as con:
+        con.execute("CREATE SCHEMA serving")
+        con.execute(
+            "CREATE TABLE serving.photos (photo_id BIGINT, observation_id BIGINT)"
+        )
+        con.executemany(
+            "INSERT INTO serving.photos VALUES (?, ?)",
+            [(101, 10), (102, 20)],
+        )
+
+    class BatchFakePipeline:
+        def __init__(self) -> None:
+            self.predictor = SimpleNamespace(
+                model_name="test-model",
+                model_version=4,
+                model_uri="models:/test-model/4",
+                class_thresholds=np.array([0.5, 0.4, 0.6]),
+            )
+            self.calls: list[list[str]] = []
+
+        def execute_batch(self, urls: list[str], _photo_params, rate: int = 10):
+            self.calls.append(list(urls))
+            # Pretend observation 30 was filtered out as non-angiosperm
+            return (
+                [10, 20],
+                np.array([[0.9, 0.1, 0.2], [0.2, 0.8, 0.3]]),
+                np.array([[1, 0, 0], [0, 1, 0]]),
+                [
+                    {"Flowering": [1.0], "Fruiting": [1.0], "Flower_Budding": [1.0]},
+                    {"Flowering": [1.0], "Fruiting": [1.0], "Flower_Budding": [1.0]},
+                ],
+            )
+
+    settings = AppSettings(
+        inference_params=InferenceParams(
+            model_name="test-model",
+            model_version=4,
+            db_path=str(db_path),
+            photo_target_dir=str(photo_dir),
+            sql_dir="queries",
+        ),
+        photo_cache_dir=photo_dir,
+    )
+    batch_pipeline = BatchFakePipeline()
+    app = create_app(settings=settings, pipeline=batch_pipeline)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/predict/batch",
+            json={"urls": ["10", "20", "30"], "chunk_size": 8},
+        )
+
+    assert response.status_code == 200
+    assert len(batch_pipeline.calls) == 1
+    assert len(batch_pipeline.calls[0]) == 3
+
+    events = [json.loads(line) for line in response.text.strip().splitlines()]
+    items = [e for e in events if e["type"] == "item"]
+    assert [i["status"] for i in items] == ["ok", "ok", "error"]
+    assert items[0]["result"]["observation_id"] == 10
+    assert items[1]["result"]["observation_id"] == 20
+    assert events[-1] == {"type": "done", "total": 3, "succeeded": 2, "failed": 1}
+
+
+def test_sync_skips_photo_downloads_for_non_angiosperms(tmp_path: Path, monkeypatch):
+    import pandas as pd
+
+    from plant_pheno.config import ANGIOSPERMAE_ID
+
+    sync = InatDataSynchronizer(
+        db_path=str(tmp_path / "inference.duckdb"),
+        photo_target_dir=str(tmp_path),
+        sql_dir="queries",
+    )
+    monkeypatch.setattr(sync, "_fetch_stage_observations", lambda _obs_ids: None)
+    monkeypatch.setattr(
+        sync,
+        "_get_photo_ids",
+        lambda _obs_ids: pd.DataFrame(
+            [
+                {
+                    "observation_id": 1,
+                    "uuid": "u1",
+                    "ancestor_ids": [1, ANGIOSPERMAE_ID],
+                    "photo_id": 101,
+                },
+                {
+                    "observation_id": 2,
+                    "uuid": "u2",
+                    "ancestor_ids": [1, 999999],
+                    "photo_id": 102,
+                },
+            ]
+        ),
+    )
+    monkeypatch.setattr(
+        sync,
+        "_filter_local_photos",
+        lambda df: df[["photo_id"]],
+    )
+    downloaded: list[int] = []
+    monkeypatch.setattr(
+        sync,
+        "download_photos",
+        lambda photo_ids, **_kwargs: downloaded.extend(photo_ids),
+    )
+
+    result = sync.prepare_observation_records(
+        [
+            "https://www.inaturalist.org/observations/1",
+            "https://www.inaturalist.org/observations/2",
+        ]
+    )
+
+    assert downloaded == [101]
+    assert result["observation_id"].tolist() == [1]
+
+
+def test_observation_metadata_endpoint_and_parser(tmp_path: Path, monkeypatch):
+    from plant_pheno import app as app_module
+    from plant_pheno.app import (
+        ObservationMetadataResponse,
+        PhenologyHistogram,
+        fetch_inat_observation_metadata,
+    )
+
+    def fake_fetch_json(url: str, timeout: float = 8.0):
+        if "/observations/42" in url and "histogram" not in url:
+            return {
+                "results": [
+                    {
+                        "observed_on": "2025-05-14",
+                        "place_guess": "Montreal, QC, Canada",
+                        "taxon": {
+                            "id": 47604,
+                            "name": "Trillium grandiflorum",
+                            "preferred_common_name": "White Trillium",
+                        },
+                    }
+                ]
+            }
+        if "term_value_id=13" in url:
+            return {"results": {"month_of_year": {"5": 120, "6": 40}}}
+        if "term_value_id=14" in url:
+            return {"results": {"month_of_year": {"7": 55}}}
+        return {"results": {"month_of_year": {"4": 30}}}
+
+    monkeypatch.setattr(app_module, "_fetch_inat_json", fake_fetch_json)
+    parsed = fetch_inat_observation_metadata(42)
+
+    assert parsed.species_name == "Trillium grandiflorum"
+    assert parsed.common_name == "White Trillium"
+    assert parsed.observed_month == 5
+    assert parsed.place_guess == "Montreal, QC, Canada"
+    assert parsed.histogram is not None
+    assert parsed.histogram.flowering[4] == 120
+    assert parsed.histogram.fruiting[6] == 55
+    assert parsed.histogram.flower_budding[3] == 30
+
+    db_path = tmp_path / "inference.duckdb"
+    photo_dir = tmp_path / "photos"
+    photo_dir.mkdir()
+    settings = AppSettings(
+        inference_params=InferenceParams(
+            model_name="test-model",
+            model_version=4,
+            db_path=str(db_path),
+            photo_target_dir=str(photo_dir),
+            sql_dir="queries",
+        ),
+        photo_cache_dir=photo_dir,
+    )
+    app = create_app(
+        settings=settings,
+        pipeline=FakePipeline(str(db_path)),
+        metadata_fetcher=lambda obs_id: ObservationMetadataResponse(
+            observation_id=obs_id,
+            species_name="Trillium grandiflorum",
+            observed_month=5,
+            histogram=PhenologyHistogram(
+                months=list(range(1, 13)),
+                flowering=[0] * 12,
+                fruiting=[0] * 12,
+                flower_budding=[0] * 12,
+            ),
+        ),
+    )
+
+    with TestClient(app) as client:
+        res = client.get("/api/observations/42/metadata")
+        html = client.get("/").text
+
+    assert res.status_code == 200
+    assert res.json()["species_name"] == "Trillium grandiflorum"
+    assert "single-halt" in html
+    assert "batch-halt" in html
+    assert "photo-modal" in html
+    assert "back-button" in html
+    assert "histogram-container" in html
+
+
+def test_original_photo_endpoint_serves_cached_original_or_fallback(
+    app_setup, monkeypatch
+):
+    from plant_pheno import app as app_module
+
+    application, _, photo_dir = app_setup
+    monkeypatch.setattr(
+        app_module.urllib.request,
+        "urlopen",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            app_module.urllib.error.URLError("offline")
+        ),
+    )
+
+    with TestClient(application) as client:
+        fallback_res = client.get("/api/photos/103/original")
+        assert fallback_res.status_code == 200
+        assert fallback_res.headers["content-type"] == "image/jpeg"
+
+        originals_dir = photo_dir / "originals"
+        originals_dir.mkdir()
+        (originals_dir / "103.png").write_bytes(b"full-res-bytes")
+        original_res = client.get("/api/photos/103/original")
+        assert original_res.status_code == 200
+        assert original_res.headers["content-type"] == "image/png"
+        assert original_res.content == b"full-res-bytes"

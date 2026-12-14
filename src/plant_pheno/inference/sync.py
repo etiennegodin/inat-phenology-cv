@@ -18,7 +18,7 @@ from inat_dataset_tools.sql_pipeline.db import DuckDbSQL
 from inat_dataset_tools.sql_pipeline.db.adapters.duckdb_adapter import DuckDBAdapter
 from pandas.core.api import DataFrame as DataFrame
 
-from ..config import OBSERVATIONS_FIELDS, IngestPhotosParams
+from ..config import ANGIOSPERMAE_ID, OBSERVATIONS_FIELDS, IngestPhotosParams
 from .urls import parse_observation_url
 
 logger = logging.getLogger(__name__)
@@ -61,6 +61,16 @@ class InatDataSynchronizer:
         self._fetch_stage_observations(obs_ids)
 
         photos_df = self._get_photo_ids(obs_ids)
+        if not photos_df.empty:
+            angiosperm_mask = photos_df["ancestor_ids"].apply(
+                lambda ids: ids is not None and ANGIOSPERMAE_ID in ids
+            )
+            photos_df = photos_df[angiosperm_mask].reset_index(drop=True)
+
+        if photos_df.empty:
+            return pd.DataFrame(
+                columns=["observation_id", "uuid", "ancestor_ids", "paths"]
+            )
 
         missing_photos_df = self._filter_local_photos(photos_df)
 

@@ -40,12 +40,13 @@ class InatInferencePipeline:
             ),
         )
 
-    def execute(
+    def execute_batch(
         self,
         urls: list[str] | str,
         photos_params: IngestPhotosParams | None = None,
         rate: int = 10,
-    ) -> tuple[np.ndarray, np.ndarray, list[dict[str, list[float]]]]:
+    ) -> tuple[list[int], np.ndarray, np.ndarray, list[dict[str, list[float]]]]:
+        """Sync, validate, and run batched inference returning observation IDs."""
         if isinstance(urls, str):
             urls = [urls]
         if photos_params is None:
@@ -65,6 +66,23 @@ class InatInferencePipeline:
                 "No eligible flowering-plant observation with usable photos was found."
             )
         df_validated = records_to_dataframe(validated_records)
+        obs_ids = [int(r.observation_id) for r in validated_records]
 
         # 3. Run model inference & log to DuckDB
-        return self.predictor.predict_and_log(df_validated)
+        raw_preds, bin_preds, attention_weights = self.predictor.predict_and_log(
+            df_validated
+        )
+        return obs_ids, raw_preds, bin_preds, attention_weights
+
+    def execute(
+        self,
+        urls: list[str] | str,
+        photos_params: IngestPhotosParams | None = None,
+        rate: int = 10,
+    ) -> tuple[np.ndarray, np.ndarray, list[dict[str, list[float]]]]:
+        _, raw_preds, bin_preds, attention_weights = self.execute_batch(
+            urls=urls,
+            photos_params=photos_params,
+            rate=rate,
+        )
+        return raw_preds, bin_preds, attention_weights

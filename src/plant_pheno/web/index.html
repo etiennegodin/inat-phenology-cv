@@ -4,258 +4,238 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>iNaturalist Phenology Predictor</title>
-
-    <style>
-      :root {
-        color-scheme: light;
-        font-family: system-ui, sans-serif;
-        line-height: 1.5;
-        color: #202820;
-        background: #f4f7f2;
-      }
-
-      body {
-        max-width: 960px;
-        margin: 0 auto;
-        padding: 2rem 1rem 4rem;
-      }
-
-      h1, h2, h3, p { margin-top: 0; }
-      h1 { margin-bottom: 0.35rem; }
-      .intro, .hint, .meta { color: #536153; }
-      .panel, .label-card, .photo-card {
-        background: white;
-        border: 1px solid #d8e0d5;
-        border-radius: 12px;
-        padding: 1rem;
-      }
-
-      .panel { margin: 1.5rem 0; }
-      form { display: flex; gap: 0.65rem; }
-      input {
-        flex: 1;
-        min-width: 0;
-        padding: 0.75rem;
-        border: 1px solid #9da99b;
-        border-radius: 8px;
-        font: inherit;
-      }
-      button {
-        border: 0;
-        border-radius: 15px;
-        padding: 0.75rem 1rem;
-        background: #246b3a;
-        color: white;
-        font: inherit;
-        font-weight: 650;
-        cursor: pointer;
-      }
-      button:disabled { opacity: 0.65; cursor: wait; }
-      [role="alert"] { color: #9d2525; }
-      .labels, .photos { display: grid; gap: 1rem; }
-      .labels { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-      .photos { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
-      .label-card h3 { margin-bottom: 0.5rem; }
-      .label-result { font-weight: 700; }
-      .score-line { display: flex; justify-content: space-between; gap: 1rem; }
-      .meter, .attention-meter {
-        height: 0.65rem;
-        overflow: hidden;
-        border-radius: 999px;
-        background: #e7ece5;
-      }
-      .meter-fill, .attention-fill {
-        height: 100%;
-        background: #3a8850;
-        border-radius: inherit;
-      }
-      .threshold-line {
-        position: relative;
-        height: 0.3rem;
-        margin-top: -0.48rem;
-        border-left: 2px solid #253329;
-        pointer-events: none;
-      }
-      .photo-card img {
-        display: block;
-        width: 100%;
-        aspect-ratio: 4 / 3;
-        object-fit: cover;
-        border-radius: 8px;
-        background: #edf0eb;
-      }
-      .attention { margin-top: 0.7rem; font-size: 0.85rem; }
-      .attention-row { margin-top: 0.4rem; }
-      .attention-meter { height: 0.4rem; }
-      .toolbar { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
-      .secondary { background: #526353; }
-      .hidden { display: none; }
-
-      @media (max-width: 600px) {
-        body { padding-top: 1rem; }
-        form { flex-direction: column; }
-        button { width: 100%; }
-      }
-
-      @media print {
-        :root { background: white; }
-        body { max-width: none; padding: 0; }
-        .panel, #input-panel, .print-button { display: none !important; }
-        .label-card, .photo-card { break-inside: avoid; }
-      }
-    </style>
+    <link rel="stylesheet" href="/static/styles.css">
   </head>
   <body>
-    <header>
-      <h1>Plant phenology prediction</h1>
-      <p class="intro">Run the model on one iNaturalist observation and review its photo-level attention.</p>
-    </header>
-
-    <section class="panel" id="input-panel" aria-labelledby="input-title">
-      <h2 id="input-title">Observation URL</h2>
-      <form id="prediction-form">
-        <label class="hidden" for="observation-url">iNaturalist observation URL</label>
-        <input id="observation-url" name="url" type="url" required maxlength="2048"
-          placeholder="https://www.inaturalist.ca/observations/409673980">
-        <button id="submit-button" type="submit">Predict</button>
-      </form>
-      <p id="status" class="hint" role="status" aria-live="polite"></p>
-      <p id="error" role="alert" class="hidden"></p>
-    </section>
-
-    <main id="results" class="hidden">
-      <div class="toolbar">
-        <div>
-          <h2>Prediction for observation <span id="observation-id"></span></h2>
-          <p><a id="observation-link" target="_blank" rel="noopener noreferrer">Open observation on iNaturalist</a></p>
-          <p id="model-info" class="meta"></p>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="brand">
+          <h1>Plant Phenology Predictor</h1>
+          <p class="intro">Score iNaturalist observations for flowering, fruiting, and budding with photo-level attention.</p>
         </div>
-        <button class="secondary print-button" type="button" onclick="window.print()">Print results</button>
+
+        <div class="header-controls">
+          <div class="model-picker" aria-label="Model selection">
+            <div class="field-group">
+              <label for="model-select">Model</label>
+              <select id="model-select"></select>
+            </div>
+            <div class="field-group">
+              <label for="version-select">Version</label>
+              <select id="version-select"></select>
+            </div>
+          </div>
+          <button id="theme-toggle" class="ghost" type="button">Dark mode</button>
+        </div>
+      </header>
+
+      <nav class="tabs" role="tablist" aria-label="Prediction modes">
+        <button class="tab-btn active" role="tab" aria-selected="true" data-tab="single" type="button">Single Observation</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="batch" type="button">Batch Inference</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="history" type="button">Recent History</button>
+      </nav>
+
+      <!-- Single Observation Tab -->
+      <section id="tab-single" role="tabpanel">
+        <section class="panel" id="input-panel" aria-labelledby="input-title">
+          <h2 id="input-title">Observation URL</h2>
+          <form id="prediction-form" class="inline-form">
+            <label class="sr-only" for="observation-url">iNaturalist observation URL or ID</label>
+            <input
+              id="observation-url"
+              name="url"
+              type="text"
+              required
+              maxlength="2048"
+              placeholder="https://www.inaturalist.ca/observations/409673980 or 409673980"
+            >
+            <button id="submit-button" type="submit">Predict</button>
+            <button id="single-halt" class="danger hidden" type="button">Halt</button>
+          </form>
+          <div class="status-row">
+            <span id="single-spinner" class="spinner hidden" aria-hidden="true"></span>
+            <p id="status" class="status-text" role="status" aria-live="polite"></p>
+          </div>
+          <p id="error" role="alert" class="alert-error hidden"></p>
+        </section>
+
+        <main id="results" class="hidden">
+          <div class="toolbar">
+            <div>
+              <div class="toolbar-title-row">
+                <button id="back-button" class="ghost small hidden" type="button">← Back</button>
+                <h2>Prediction for observation <span id="observation-id"></span></h2>
+              </div>
+              <p><a id="observation-link" target="_blank" rel="noopener noreferrer">Open observation on iNaturalist</a></p>
+              <div id="single-metrics" class="metrics-strip"></div>
+            </div>
+            <div class="toolbar-actions">
+              <button class="secondary print-button" type="button" onclick="window.print()">Print results</button>
+            </div>
+          </div>
+
+          <!-- Observation Metadata & Phenology Histogram -->
+          <section id="metadata-section" class="metadata-grid hidden" aria-label="Observation metadata and phenology">
+            <article class="panel metadata-card">
+              <h3>Observation Metadata</h3>
+              <p id="meta-species" class="species-heading">Loading species info…</p>
+              <p id="meta-common" class="meta"></p>
+              <dl class="meta-facts">
+                <div>
+                  <dt>Observed on</dt>
+                  <dd id="meta-date">—</dd>
+                </div>
+                <div>
+                  <dt>Location</dt>
+                  <dd id="meta-place">—</dd>
+                </div>
+              </dl>
+            </article>
+
+            <article class="panel histogram-card">
+              <div class="histogram-header">
+                <div>
+                  <h3>Species Phenology Histogram</h3>
+                  <p class="hint" id="histogram-subtitle">Monthly iNaturalist observations by phenology stage</p>
+                </div>
+                <div class="histogram-legend">
+                  <span class="legend-item"><i class="dot dot-flowering"></i>Flowering</span>
+                  <span class="legend-item"><i class="dot dot-fruiting"></i>Fruiting</span>
+                  <span class="legend-item"><i class="dot dot-budding"></i>Budding</span>
+                </div>
+              </div>
+              <div id="histogram-container" class="histogram-container"></div>
+            </article>
+          </section>
+
+          <p class="hint">Scores are model outputs, not calibrated probabilities. A label is shown as predicted when its score meets the model's threshold.</p>
+          <section aria-labelledby="labels-title">
+            <h2 id="labels-title">Phenology labels</h2>
+            <div id="labels" class="labels"></div>
+          </section>
+
+          <section aria-labelledby="photos-title">
+            <h2 id="photos-title">Observation photos and attention</h2>
+            <p class="hint">Click any photo to enhance and zoom. Attention shows how the model weighted each photo for a label.</p>
+            <div id="photos" class="photos"></div>
+          </section>
+        </main>
+      </section>
+
+      <!-- Batch Inference Tab -->
+      <section id="tab-batch" role="tabpanel" class="hidden">
+        <section class="panel" aria-labelledby="batch-title">
+          <h2 id="batch-title">Batch observation URLs or IDs</h2>
+          <p class="hint">Paste one iNaturalist observation URL or ID per line, or upload a <code>.txt</code> / <code>.csv</code> file.</p>
+          <form id="batch-form" class="stack-form">
+            <label class="sr-only" for="batch-urls">Observation URLs or IDs</label>
+            <textarea
+              id="batch-urls"
+              placeholder="https://www.inaturalist.org/observations/409673980&#10;409673981&#10;https://www.inaturalist.ca/observations/409673982"
+            ></textarea>
+            <div class="batch-actions">
+              <label class="file-upload-label">
+                <span>Upload .txt or .csv</span>
+                <input id="batch-file" type="file" accept=".txt,.csv">
+              </label>
+              <div class="toolbar-actions">
+                <button id="batch-submit" type="submit">Run Batch Inference</button>
+                <button id="batch-halt" class="danger hidden" type="button">Halt</button>
+              </div>
+            </div>
+          </form>
+
+          <div id="batch-progress-wrap" class="progress-wrap hidden">
+            <div class="progress-meta">
+              <span class="status-row-inline">
+                <span id="batch-spinner" class="spinner hidden" aria-hidden="true"></span>
+                <span id="batch-progress-text">Starting…</span>
+              </span>
+              <span id="batch-progress-counts">0 / 0</span>
+            </div>
+            <div class="progress-bar">
+              <div id="batch-progress-fill" class="progress-fill"></div>
+            </div>
+          </div>
+          <p id="batch-error" role="alert" class="alert-error hidden"></p>
+        </section>
+
+        <section id="batch-results-panel" class="panel hidden">
+          <div class="toolbar">
+            <div>
+              <h2>Batch Results</h2>
+              <div id="batch-metrics" class="metrics-strip"></div>
+            </div>
+            <div class="toolbar-actions">
+              <button id="export-csv" class="ghost small" type="button" disabled>Download CSV</button>
+              <button id="export-json" class="ghost small" type="button" disabled>Download JSON</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Observation</th>
+                  <th>Status</th>
+                  <th>Photos</th>
+                  <th>Phenology Scores</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="batch-table-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- History Tab -->
+      <section id="tab-history" role="tabpanel" class="hidden">
+        <section class="panel">
+          <div class="toolbar">
+            <div>
+              <h2>Recent Predictions</h2>
+              <p id="history-status" class="hint">Loaded from the local serving database.</p>
+            </div>
+            <button id="history-refresh" class="ghost small" type="button">Refresh</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Observation</th>
+                  <th>Model</th>
+                  <th>Phenology Scores</th>
+                  <th>Predicted At</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="history-table-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+    </div>
+
+    <!-- Photo Lightbox Modal -->
+    <div id="photo-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="modal-title">Photo</h3>
+          <div class="toolbar-actions">
+            <button class="ghost small zoom-btn" data-zoom="fit" type="button">Fit</button>
+            <button class="ghost small zoom-btn" data-zoom="1" type="button">100%</button>
+            <button class="ghost small zoom-btn" data-zoom="1.5" type="button">150%</button>
+            <button class="ghost small zoom-btn" data-zoom="2" type="button">200%</button>
+            <button id="modal-close" class="secondary small" type="button">Close</button>
+          </div>
+        </div>
+        <div class="modal-image-viewport">
+          <img id="modal-image" alt="Enhanced observation photo">
+        </div>
+        <div id="modal-attention" class="modal-attention"></div>
       </div>
+    </div>
 
-      <p class="hint">Scores are model outputs, not calibrated probabilities. A label is shown as predicted when its score meets the model's threshold.</p>
-      <section aria-labelledby="labels-title">
-        <h2 id="labels-title">Phenology labels</h2>
-        <div id="labels" class="labels"></div>
-      </section>
-
-      <section aria-labelledby="photos-title">
-        <h2 id="photos-title">Observation photos and attention</h2>
-        <p class="hint">Attention shows how the model weighted each photo for a label; it is a model signal, not a guaranteed explanation.</p>
-        <div id="photos" class="photos"></div>
-      </section>
-    </main>
-
-    <script>
-      const form = document.querySelector("#prediction-form");
-      const submitButton = document.querySelector("#submit-button");
-      const statusElement = document.querySelector("#status");
-      const errorElement = document.querySelector("#error");
-      const resultsElement = document.querySelector("#results");
-      const classLabels = {
-        Flowering: "Flowering",
-        Fruiting: "Fruiting",
-        Flower_Budding: "Flower budding"
-      };
-
-      function createLabelCard(label) {
-        const card = document.createElement("article");
-        card.className = "label-card";
-        const title = document.createElement("h3");
-        title.textContent = classLabels[label.name] ?? label.name;
-        const result = document.createElement("p");
-        result.className = "label-result";
-        result.textContent = label.predicted ? "Predicted present" : "Not predicted";
-        const scoreLine = document.createElement("div");
-        scoreLine.className = "score-line";
-        const scoreTitle = document.createElement("span");
-        scoreTitle.textContent = "Model score";
-        const scoreValue = document.createElement("strong");
-        scoreValue.textContent = `${(label.score * 100).toFixed(1)}%`;
-        scoreLine.append(scoreTitle, scoreValue);
-        const meter = document.createElement("div");
-        meter.className = "meter";
-        meter.setAttribute("role", "img");
-        meter.setAttribute("aria-label", `Model score ${(label.score * 100).toFixed(1)} percent`);
-        const fill = document.createElement("div");
-        fill.className = "meter-fill";
-        fill.style.width = `${Math.max(0, Math.min(100, label.score * 100))}%`;
-        meter.append(fill);
-        const threshold = document.createElement("div");
-        threshold.className = "threshold-line";
-        threshold.style.marginLeft = `${Math.max(0, Math.min(100, label.threshold * 100))}%`;
-        const thresholdText = document.createElement("p");
-        thresholdText.className = "hint";
-        thresholdText.textContent = `Decision threshold: ${(label.threshold * 100).toFixed(1)}%`;
-        card.append(title, result, scoreLine, meter, threshold, thresholdText);
-        return card;
-      }
-
-      function createPhotoCard(photo, index) {
-        const card = document.createElement("article");
-        card.className = "photo-card";
-        const image = document.createElement("img");
-        image.src = photo.image_url;
-        image.alt = `Observation photo ${index + 1}`;
-        image.loading = "lazy";
-        card.append(image);
-        const attention = document.createElement("div");
-        attention.className = "attention";
-        for (const [name, weight] of Object.entries(photo.attention)) {
-          const row = document.createElement("div");
-          row.className = "attention-row";
-          const title = document.createElement("div");
-          title.className = "score-line";
-          title.textContent = `${classLabels[name] ?? name}: ${(weight * 100).toFixed(1)}% attention`;
-          const meter = document.createElement("div");
-          meter.className = "attention-meter";
-          const fill = document.createElement("div");
-          fill.className = "attention-fill";
-          fill.style.width = `${Math.max(0, Math.min(100, weight * 100))}%`;
-          meter.append(fill);
-          row.append(title, meter);
-          attention.append(row);
-        }
-        card.append(attention);
-        return card;
-      }
-
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        errorElement.textContent = "";
-        errorElement.classList.add("hidden");
-        resultsElement.classList.add("hidden");
-        statusElement.textContent = "Fetching observation photos and running the model…";
-        submitButton.disabled = true;
-        try {
-          const response = await fetch("/api/predict", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ url: form.elements.url.value })
-          });
-          const data = await response.json();
-          if (!response.ok) {
-            throw new Error(data.detail ?? "Prediction failed. Please try again.");
-          }
-          document.querySelector("#observation-id").textContent = data.observation_id;
-          const observationLink = document.querySelector("#observation-link");
-          observationLink.href = data.observation_url;
-          document.querySelector("#model-info").textContent =
-            `Model ${data.model_name}, version ${data.model_version}`;
-          const labels = document.querySelector("#labels");
-          labels.replaceChildren(...data.labels.map(createLabelCard));
-          const photos = document.querySelector("#photos");
-          photos.replaceChildren(...data.photos.map(createPhotoCard));
-          statusElement.textContent = "Prediction complete.";
-          resultsElement.classList.remove("hidden");
-        } catch (error) {
-          statusElement.textContent = "";
-          errorElement.textContent = error instanceof Error ? error.message : "Prediction failed.";
-          errorElement.classList.remove("hidden");
-        } finally {
-          submitButton.disabled = false;
-        }
-      });
-    </script>
+    <script src="/static/app.js" defer></script>
   </body>
 </html>
