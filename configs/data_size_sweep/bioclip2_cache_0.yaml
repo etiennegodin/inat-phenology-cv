@@ -1,0 +1,16 @@
+# @package _global_
+test: true
+model:
+    backbone: bioclip2
+dataset:
+    cache:
+        enable: true
+        cache_views: 3
+        cache_to_layer: 0
+
+hydra:
+  mode: MULTIRUN
+  sweeper:
+    params:
+        test_frac : 0.1,0.2,0.5
+        seed: 42,43,44

@@ -1,0 +1,16 @@
+# @package _global_
+test: true
+model:
+    backbone: dinov3
+dataset:
+    cache:
+        enable: true
+        cache_views: 1
+        cache_to_layer: 1
+
+hydra:
+  mode: MULTIRUN
+  sweeper:
+    params:
+        test_frac : 0.1,0.2,0.5
+        seed: 42,43,44

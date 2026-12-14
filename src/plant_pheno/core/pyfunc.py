@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import gc
 import json
+import logging
 import os
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -21,6 +23,23 @@ if TYPE_CHECKING:
     from .model import PhenologyModel
 
 
+logger = logging.getLogger(__name__)
+
+
+def _is_cuda_oom(exc: BaseException) -> bool:
+    """Return True when an exception indicates a CUDA out-of-memory error."""
+    if isinstance(exc, torch.cuda.OutOfMemoryError):
+        return True
+    return isinstance(exc, RuntimeError) and "out of memory" in str(exc).lower()
+
+
+def _clear_cuda_cache() -> None:
+    """Release unreferenced tensors and empty the CUDA caching allocator."""
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
 class PhenologyPyfunc(mlflow.pyfunc.PythonModel):
     model_params: ModelParams
     classes = list[str]
@@ -29,8 +48,16 @@ class PhenologyPyfunc(mlflow.pyfunc.PythonModel):
     model: PhenologyModel
     transfrom: Compose
 
-    def load_context(self, context):
+    def _load_model_on_device(self, state_dict_path: str, device: torch.device) -> None:
+        self.model = build_pipeline_model(device, self.model_params)
+        _, self.transform = self.model.backbone.get_transforms()
+        state_dict = torch.load(state_dict_path, map_location=device, weights_only=True)
+        self.model.load_state_dict(state_dict=state_dict)
+        self.model.to(device=device)
+        self.model.eval()
 
+    def load_context(self, context):
+        requested_device = os.getenv("MODEL_DEVICE", "auto").lower()
         self._set_device()
 
         with open(context.artifacts["model_params"]) as f:
@@ -46,23 +73,49 @@ class PhenologyPyfunc(mlflow.pyfunc.PythonModel):
         self.classes = [[v for v in threshold_dict.keys()]]
         self.class_thresholds = np.array([v for v in threshold_dict.values()])
 
-        # Rebuild model from params
-        self.model = build_pipeline_model(self.device, self.model_params)
-
-        # Set transforms
-        _, self.transform = self.model.backbone.get_transforms()
-
-        # Load weights
         state_dict_path = context.artifacts["model_state_dict"]
-        state_dict = torch.load(
-            state_dict_path, map_location=self.device, weights_only=True
-        )
-        self.model.load_state_dict(state_dict=state_dict)
-        self.model.to(device=self.device)
-        self.model.eval()
+        try:
+            self._load_model_on_device(state_dict_path, self.device)
+        except (torch.cuda.OutOfMemoryError, RuntimeError) as exc:
+            if (
+                self.device.type == "cuda"
+                and requested_device != "cuda"
+                and _is_cuda_oom(exc)
+            ):
+                logger.warning(
+                    "CUDA out of memory while loading model; falling back to CPU.",
+                    exc_info=exc,
+                )
+                self.model = None
+                _clear_cuda_cache()
+                self.device = torch.device("cpu")
+                self._load_model_on_device(state_dict_path, self.device)
+            else:
+                raise
 
     def predict(
         self, context, model_input: pd.DataFrame, params: dict[str, Any] | None = None
+    ) -> tuple[np.ndarray, np.ndarray, list[dict[str, list[float]]]]:
+        try:
+            return self._predict_on_device(model_input)
+        except (torch.cuda.OutOfMemoryError, RuntimeError) as exc:
+            if (
+                self.device.type == "cuda"
+                and os.getenv("MODEL_DEVICE", "auto").lower() != "cuda"
+                and _is_cuda_oom(exc)
+            ):
+                logger.warning(
+                    "CUDA out of memory during inference; moving model to CPU.",
+                    exc_info=exc,
+                )
+                self.device = torch.device("cpu")
+                self.model.to(device=self.device)
+                _clear_cuda_cache()
+                return self._predict_on_device(model_input)
+            raise
+
+    def _predict_on_device(
+        self, model_input: pd.DataFrame
     ) -> tuple[np.ndarray, np.ndarray, list[dict[str, list[float]]]]:
         # Load images
         observations_ids = []

@@ -1,0 +1,9 @@
+# @package _global_
+
+command: predict
+
+predict:
+  model_name: cv_pheno_bioclip2
+  device: cuda
+  urls:
+    - 'https://www.inaturalist.org/observations/420137823'
