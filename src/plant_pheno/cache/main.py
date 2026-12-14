@@ -13,7 +13,9 @@ from tqdm import tqdm
 
 from ..config import Config, ModelParams
 from ..core.backbone import (
+    Backbone,
     build_backbone,
+    load_backbone_weights_from_checkpoint,
     resolve_truncation_depth,
 )
 from ..core.device import get_device
@@ -68,6 +70,7 @@ def _resolve_schema(
     seed: int,
     transforms: tuple[Any, Any] | None = None,
     torch_dtype: torch.dtype = dtype,
+    base_backbone: Backbone | None = None,
 ) -> CachedEmbeddingSchema:
     cache_params = configs.dataset_params.cache
     return CachedEmbeddingSchema.from_params(
@@ -79,6 +82,8 @@ def _resolve_schema(
             model_params.backbone,
             model_params.dinov3.checkpoint_path,
             backbone_checkpoint_path=model_params.backbone_checkpoint_path,
+            to_layer=cache_params.cache_to_layer,
+            base_backbone=base_backbone,
         ),
         preprocessing_sig=compute_preprocessing_signature(transforms),
         dataset_manifest_hash=compute_dataset_manifest_hash(configs, seed),
@@ -99,11 +104,21 @@ def execute(
         model_params.backbone,
         model_params.dinov3.checkpoint_path,
         device=device,
-        backbone_checkpoint_path=model_params.backbone_checkpoint_path,
     )
     transforms = backbone.get_transforms()
 
-    cache_schema = _resolve_schema(configs, model_params, seed, transforms=transforms)
+    cache_schema = _resolve_schema(
+        configs,
+        model_params,
+        seed,
+        transforms=transforms,
+        base_backbone=backbone,
+    )
+    if model_params.backbone_checkpoint_path is not None:
+        load_backbone_weights_from_checkpoint(
+            backbone, model_params.backbone, model_params.backbone_checkpoint_path
+        )
+        backbone = backbone.to(device)
     base_path = cache_schema.resolve_cache_dir(configs.paths_params)
 
     if force_recache and base_path.exists():
@@ -224,7 +239,11 @@ def ensure_cached_embeddings(configs: Config, model_params: ModelParams, seed) -
         )
         transforms = backbone.get_transforms()
         cache_schema = _resolve_schema(
-            configs, model_params, seed, transforms=transforms
+            configs,
+            model_params,
+            seed,
+            transforms=transforms,
+            base_backbone=backbone,
         )
         cache_dir = cache_schema.resolve_cache_dir(configs.paths_params)
         manifest_path = cache_dir / "manifest.json"

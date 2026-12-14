@@ -55,10 +55,16 @@ torch_pipe command=cache model.backbone=<backbone> model.backbone_checkpoint_pat
 torch_pipe command=train model.backbone=<backbone> model.backbone_checkpoint_path=/path/to/ckpt.pth dataset.cache.enable=true dataset.cache.cache_to_layer=0
 ```
 
-`model.backbone_checkpoint_path` works for any backbone, hashes the checkpoint
-into the cache key so it never collides with pretrained caches, and initializes
-a fresh head by default (set `model.warm_start_head=true` to also restore head
-weights from the checkpoint).
+`model.backbone_checkpoint_path` works for any backbone and initializes a fresh
+head by default (set `model.warm_start_head=true` to also restore head weights
+from the checkpoint). Cache keying is **prefix-aware**: it compares the
+checkpoint's cached prefix weights (all blocks before the final `cache_to_layer`
+blocks, or the full encoder when `cache_to_layer=0`) against the base backbone.
+If the prefix is unchanged—for example, warm-starting a `cache_to_layer=2` run
+from a `cache_to_layer=1` checkpoint, or a `cache_to_layer=0` run from a
+head-only checkpoint—it automatically reuses the existing base cache without
+recaching; otherwise it hashes only the modified prefix tensors so changes to
+tail blocks, head weights, or optimizer state do not bust the prefix cache.
 
 Non-DINOv3 caches created with older weights-hash keys can be migrated in place
 without recomputing embeddings via `scripts/rekey_cached_embeddings.py`.

@@ -63,8 +63,21 @@ torch_pipe command=train \
   checkpoint (extracting `backbone.encoder.*` weights and validating that the
   checkpoint backbone matches `model.backbone`) or a raw encoder `state_dict`.
   For DINOv3 backbones, it takes precedence over `model.dinov3.checkpoint_path`.
-- The checkpoint file hash is included in the cache key for any backbone, so
-  tuned-backbone caches stay isolated from pretrained caches.
+- **Prefix-aware cache keying:** when `model.backbone_checkpoint_path` is set,
+  cache key resolution compares the checkpoint's cached prefix weights (all
+  blocks before the final `cache_to_layer` blocks, or the full encoder when
+  `cache_to_layer=0`) against the base backbone:
+  - **Unchanged prefix → reuses base cache:** e.g., warm-starting a
+    `cache_to_layer=2` run (`model.start_unfreezed=2`) from a checkpoint trained
+    with `cache_to_layer=1` automatically hits the existing vanilla
+    `cache_to_layer=2` cache without recaching, because blocks `0 .. N-3` were
+    frozen and remain identical to the base backbone. Likewise, a head-only
+    checkpoint reuses the base `cache_to_layer=0` cache.
+  - **Modified prefix → isolated prefix hash:** if any tensor in the cached
+    prefix differs from the base backbone, only those prefix tensors are hashed
+    (`prefix:<hash>`) into the cache key, keeping tuned caches isolated from
+    pretrained caches while ignoring changes to tail blocks, head weights, or
+    optimizer state.
 - By default, `train` and `tune` initialize a fresh head on the newly cached
   embeddings; pass `model.warm_start_head=true` to also restore the
   attention/head weights from `model.backbone_checkpoint_path`.

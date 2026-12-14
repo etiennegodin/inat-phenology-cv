@@ -635,12 +635,12 @@ def load_checkpoint_payload(checkpoint_path: str | Path) -> dict[str, Any]:
     return payload
 
 
-def load_backbone_weights_from_checkpoint(
-    backbone: Backbone,
+def resolve_checkpoint_backbone_state_dict(
     backbone_name: str,
     checkpoint_path: str | Path,
-) -> None:
-    """Load tuned backbone weights from a training .pth or raw encoder state_dict."""
+) -> dict[str, torch.Tensor]:
+    """Extract backbone-relative state_dict from a
+    training .pth or raw encoder checkpoint."""
     payload = load_checkpoint_payload(checkpoint_path)
 
     ckpt_params = payload.get("model_params")
@@ -665,21 +665,28 @@ def load_backbone_weights_from_checkpoint(
     encoder_prefix = "backbone.encoder."
     backbone_prefix = "backbone."
     if any(k.startswith(encoder_prefix) for k in state_dict):
-        encoder_sd = {
-            k[len(encoder_prefix) :]: v
+        return {
+            f"encoder.{k[len(encoder_prefix) :]}": v
             for k, v in state_dict.items()
             if k.startswith(encoder_prefix)
         }
-        backbone.encoder.load_state_dict(encoder_sd, strict=True)
-    elif any(k.startswith(backbone_prefix) for k in state_dict):
-        backbone_sd = {
+    if any(k.startswith(backbone_prefix) for k in state_dict):
+        return {
             k[len(backbone_prefix) :]: v
             for k, v in state_dict.items()
             if k.startswith(backbone_prefix)
         }
-        backbone.load_state_dict(backbone_sd, strict=True)
-    else:
-        backbone.encoder.load_state_dict(state_dict, strict=True)
+    return {f"encoder.{k}": v for k, v in state_dict.items()}
+
+
+def load_backbone_weights_from_checkpoint(
+    backbone: Backbone,
+    backbone_name: str,
+    checkpoint_path: str | Path,
+) -> None:
+    """Load tuned backbone weights from a training .pth or raw encoder state_dict."""
+    backbone_sd = resolve_checkpoint_backbone_state_dict(backbone_name, checkpoint_path)
+    backbone.load_state_dict(backbone_sd, strict=True)
 
     logger.info(f"Loaded backbone weights for '{backbone_name}' from {checkpoint_path}")
 
