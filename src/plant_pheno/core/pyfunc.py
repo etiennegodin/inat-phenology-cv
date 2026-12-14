@@ -35,7 +35,7 @@ class PhenologyPyfunc(mlflow.pyfunc.PythonModel):
 
         with open(context.artifacts["model_params"]) as f:
             self.model_params = replace(
-                ModelParams(**json.load(f)),
+                ModelParams.from_dict(json.load(f)),
                 backbone_checkpoint_path=None,
                 warm_start_head=False,
             )

@@ -75,3 +75,43 @@ def test_load_context_ignores_missing_backbone_checkpoint_path(tmp_path, monkeyp
 
     assert pyfunc.model_params.backbone_checkpoint_path is None
     assert pyfunc.model_params.warm_start_head is False
+
+
+def test_load_context_ignores_legacy_unknown_model_params(tmp_path, monkeypatch):
+    monkeypatch.setenv("MODEL_DEVICE", "cpu")
+    params = ModelParams(
+        backbone="efficientnet",
+        dinov3=DinoV3Params(),
+        head_neurons=32,
+        head_outputs=1,
+        head_dropout_prob=0.1,
+        attention_neurons=16,
+        attention_dropout_prob=0.1,
+    )
+    model = build_pipeline_model(torch.device("cpu"), params)
+
+    params_dict = params.to_dict()
+    params_dict["start_unfreezed"] = 3
+    params_dict["unknown_legacy_field"] = "value"
+
+    model_params_path = tmp_path / "model_params.json"
+    model_params_path.write_text(json.dumps(params_dict), encoding="utf-8")
+
+    thresholds_path = tmp_path / "class_thresholds.json"
+    thresholds_path.write_text(json.dumps({"flower": 0.5}), encoding="utf-8")
+
+    state_dict_path = tmp_path / "model_state_dict.pt"
+    torch.save(model.state_dict(), state_dict_path)
+
+    context = SimpleNamespace(
+        artifacts={
+            "model_params": str(model_params_path),
+            "class_thresholds": str(thresholds_path),
+            "model_state_dict": str(state_dict_path),
+        }
+    )
+
+    pyfunc = PhenologyPyfunc()
+    pyfunc.load_context(context)
+
+    assert pyfunc.model_params.backbone == "efficientnet"
