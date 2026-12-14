@@ -117,7 +117,7 @@ def training_params_from_cfg(
     the seed and dataloader accumulation setting."""
     data = resolved_container(cfg)
     train = dict(data["train"])
-    model = data["model"]
+    # model = data["model"]
     progressive = train["progressive_unfreezing"]
     allowed = _init_fields(TrainingParams)
     kwargs: dict[str, Any] = {k: train[k] for k in allowed if k in train}
@@ -128,7 +128,8 @@ def training_params_from_cfg(
     kwargs["block_per_stage"] = progressive["blocks_per_stage"]
     kwargs.setdefault("seed", data["seed"])
     kwargs.setdefault(
-        "starting_block", model.get("start_unfreezed", train.get("starting_block", 1))
+        "starting_block",
+        progressive.get("starting_block", train.get("starting_block", 0)),
     )
     kwargs.setdefault(
         "accumulation_steps",

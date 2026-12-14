@@ -3,7 +3,11 @@ seed: 42
 
 model:
   backbone: bioclip
-  start_unfreezed: 1
+
+dataset:
+  cache:
+    enable: true
+    cache_to_layer: 1
 
 train:
   epochs: 30

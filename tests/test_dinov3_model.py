@@ -126,7 +126,6 @@ def test_cross_attention_model_forward():
         cross_attn_heads=4,
         cross_attn_dropout=0.1,
         max_images_per_obs=32,
-        start_unfreezed=0,
     )
     model = build_pipeline_model(device, params)
     assert isinstance(model, CrossAttentionModel)
@@ -160,7 +159,6 @@ def test_cross_attention_model_with_bioclip():
         architecture="cross_attention",
         proj_dim=128,
         cross_attn_heads=4,
-        start_unfreezed=0,
     )
     model = build_pipeline_model(device, params)
     assert isinstance(model, CrossAttentionModel)
@@ -181,7 +179,6 @@ def test_mil_attention_model_with_dinov3():
     params = ModelParams(
         backbone="dinov3",
         architecture="mil_pooling",
-        start_unfreezed=0,
     )
     model = build_pipeline_model(device, params)
     assert isinstance(model, MilAttentionModel)
@@ -206,9 +203,10 @@ def test_optimizer_parameter_groups():
     cross_params = ModelParams(
         backbone="dinov3",
         architecture="cross_attention",
-        start_unfreezed=1,
     )
-    cross_model = build_pipeline_model(device, cross_params)
+    cross_model = build_pipeline_model(
+        device, cross_params, progressive_unfreeze=True, starting_block=1
+    )
     cross_optimizer = build_pipeline_optimizer(cross_model, optim_params)
 
     group_names = [g["name"] for g in cross_optimizer.param_groups]
@@ -220,9 +218,10 @@ def test_optimizer_parameter_groups():
     mil_params = ModelParams(
         backbone="dinov3",
         architecture="mil_pooling",
-        start_unfreezed=1,
     )
-    mil_model = build_pipeline_model(device, mil_params)
+    mil_model = build_pipeline_model(
+        device, mil_params, progressive_unfreeze=True, starting_block=1
+    )
     mil_optimizer = build_pipeline_optimizer(mil_model, optim_params)
 
     mil_group_names = [g["name"] for g in mil_optimizer.param_groups]

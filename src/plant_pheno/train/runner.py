@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import mlflow
 import optuna
 
@@ -8,7 +10,7 @@ from ..config import (
     SchedulerParams,
     TrainingParams,
 )
-from ..core import build_pipeline_model
+from ..core import build_pipeline_model, resolve_start_unfreezed
 from ..core.device import get_device
 from . import (
     build_pipeline_optimizer,
@@ -44,8 +46,28 @@ def run_training(
         training_params.pos_ratios = data.pos_ratios
 
     # 2. Build fresh trial components
-    cache_to_layer = configs.dataset_params.cache.cache_to_layer if use_cached else None
-    model = build_pipeline_model(device, model_params, cache_to_layer=cache_to_layer)
+    cache_to_layer = None
+    if use_cached:
+        train_ds = data.datasets[0]
+        manifest = getattr(train_ds, "_manifest", None)
+        if manifest is not None and "to_layer" in manifest:
+            cache_to_layer = int(manifest["to_layer"])
+        else:
+            cache_to_layer = configs.dataset_params.cache.cache_to_layer
+    effective_start_unfreezed = resolve_start_unfreezed(
+        cache_to_layer=cache_to_layer,
+        progressive_unfreeze=training_params.unfreeze,
+        starting_block=training_params.starting_block,
+    )
+    training_params = replace(training_params, starting_block=effective_start_unfreezed)
+
+    model = build_pipeline_model(
+        device,
+        model_params,
+        cache_to_layer=cache_to_layer,
+        progressive_unfreeze=training_params.unfreeze,
+        starting_block=training_params.starting_block,
+    )
     optimizer = build_pipeline_optimizer(
         model, optim_params, backbone_decay=training_params.backbone_decay
     )

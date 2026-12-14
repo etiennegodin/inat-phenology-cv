@@ -20,6 +20,31 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def resolve_start_unfreezed(
+    cache_to_layer: int | None = None,
+    progressive_unfreeze: bool = False,
+    starting_block: int = 0,
+) -> int:
+    """Resolve the effective number of backbone blocks unfrozen at initialization."""
+    if cache_to_layer is not None and cache_to_layer == 0:
+        return 0
+    if progressive_unfreeze:
+        if starting_block < 0:
+            raise ValueError(
+                "train.progressive_unfreezing.starting_block must be >= 0."
+            )
+        if cache_to_layer is not None and starting_block > cache_to_layer:
+            raise ValueError(
+                f"train.progressive_unfreezing.starting_block={starting_block} "
+                f"exceeds the {cache_to_layer} uncached tail blocks. Reduce "
+                "starting_block or increase cache_to_layer."
+            )
+        return starting_block
+    if cache_to_layer is not None and cache_to_layer > 0:
+        return cache_to_layer
+    return 0
+
+
 def _validate_cache_depth(
     backbone: Backbone, params: ModelParams, cache_to_layer: int | None
 ) -> int | None:
@@ -39,12 +64,6 @@ def _validate_cache_depth(
     if not backbone.supports_token_continuation:
         raise ValueError(
             f"Backbone '{params.backbone}' does not support partial token caching."
-        )
-    if params.start_unfreezed > cache_to_layer:
-        raise ValueError(
-            f"model.start_unfreezed={params.start_unfreezed} exceeds the "
-            f"{cache_to_layer} uncached tail blocks. Reduce start_unfreezed or "
-            "increase cache_to_layer."
         )
     return total_blocks - cache_to_layer
 
@@ -522,6 +541,8 @@ def build_pipeline_model(
     device: torch.device,
     model_params: ModelParams,
     cache_to_layer: int | None = None,
+    progressive_unfreeze: bool = False,
+    starting_block: int = 0,
 ) -> nn.Module:
     """Instantiate model and unfreezes backbone last params.
 
@@ -554,13 +575,18 @@ def build_pipeline_model(
 
     # Cached full-depth features cannot update the backbone; partial caches
     # permit training only within the uncached tail.
+    effective_start_unfreezed = resolve_start_unfreezed(
+        cache_to_layer=cache_to_layer,
+        progressive_unfreeze=progressive_unfreeze,
+        starting_block=starting_block,
+    )
     if cache_to_layer is not None and cache_to_layer == 0:
         for block in blocks:
             for parameter in block.parameters():
                 parameter.requires_grad = False
-    elif model_params.start_unfreezed > 0:
+    elif effective_start_unfreezed > 0:
         logger.debug("Unfreezing backbone parameters")
-        for block in blocks[-model_params.start_unfreezed :]:
+        for block in blocks[-effective_start_unfreezed:]:
             unfreeze(block)
 
     model.backbone.log_trainable_blocks()

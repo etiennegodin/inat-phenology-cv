@@ -18,6 +18,7 @@ from .model import (
     MLPProjectionNeck,
     PhenologyModel,
     build_pipeline_model,
+    resolve_start_unfreezed,
 )
 from .pyfunc import PhenologyPyfunc
 
@@ -37,6 +38,7 @@ __all__ = [
     "MilAttentionModel",
     "PhenologyModel",
     "build_pipeline_model",
+    "resolve_start_unfreezed",
     "PhenologyPyfunc",
     "resolve_truncation_depth",
 ]

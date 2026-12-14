@@ -32,7 +32,7 @@ Other commands (`cleanlab`, `list`, `options`, `predict`, `status`, `test`, `val
 
 Set `dataset.cache.enable=true` to cache backbone features before training (or run `torch_pipe command=cache` ahead of time). The `plant_pheno.cache` package writes byte-bounded 2-byte (`bfloat16`/`float16`) binary memmap shards (`shard_00000.bin`, …, rolling over at `dataset.cache.shard_max_bytes`, default 2 GB) under `{paths.data_root}/cached_embeddings/{backbone}/{model_kind}/to_layer_{layer_tag}/{cache_key}/`, together with a crash-resumable `index.jsonl` compacted to `index.parquet` and a `manifest.json` (`schema_version="memmap_v1"`). `CachedEmbeddingDataset` maps shards lazily and supports global shuffling across shards every epoch.
 
-- **Partial token caching (`dataset.cache.cache_to_layer=k`):** leaves the final `k` transformer blocks out of the cache so those blocks run on cached intermediate tokens during training (`model_kind="tokens"`). For a 12-block backbone, `cache_to_layer=1` caches the state after blocks 1–11 and runs block 12 followed by the configured MIL or cross-attention head. `model.start_unfreezed` controls how many blocks in this uncached tail are trainable and cannot exceed `cache_to_layer`. With `cache_to_layer=0`, the full backbone output is cached (`"cls"` or `"patches"`) and training is head-only. Partial token caching is supported for BioCLIP, BioCLIP 2, and DINOv3 transformer backbones; EfficientNet supports only full-depth caching.
+- **Partial token caching (`dataset.cache.cache_to_layer=k`):** leaves the final `k` transformer blocks out of the cache so those blocks run on cached intermediate tokens during training (`model_kind="tokens"`). For a 12-block backbone, `cache_to_layer=1` caches the state after blocks 1–11 and runs block 12 followed by the configured MIL or cross-attention head. For non-progressive cached runs, `to_layer` from the cache manifest is the single source of truth and all `to_layer` uncached tail blocks are automatically unfrozen. When `train.progressive_unfreezing.enabled=true`, `train.progressive_unfreezing.starting_block` (default `0`, must be `<= cache_to_layer`) controls how many tail blocks start unfrozen before progressive stages kick in. Uncached runs (`dataset.cache.enable=false`) without progressive unfreezing start with the backbone frozen. With `cache_to_layer=0`, the full backbone output is cached (`"cls"` or `"patches"`) and training is head-only. Partial token caching is supported for BioCLIP, BioCLIP 2, and DINOv3 transformer backbones; EfficientNet supports only full-depth caching.
 - **Split-aware multi-view caching (`dataset.cache.cache_views`):** `val` and `test` splits always use deterministic `val_transform` (1 view). When `cache_views > 1`, `train` caches multiple augmented views via `train_transform` and samples randomly among them during training.
 - **Cache invalidation & re-keying:** `cache_key` hashes schema version, backbone, weights hash, preprocessing signature, `to_layer`, `views`, `model_kind`, `dtype_name`, `dataset.name`, and split Parquet hashes (independent of `test` subsampling). If a cache-format validation error is reported, set `dataset.cache.force_recache=true` and rerun. Non-DINOv3 caches built under older weights-hash schemes can be migrated in place without recomputing embeddings using `scripts/rekey_cached_embeddings.py`.
 
@@ -68,11 +68,11 @@ torch_pipe command=train \
   blocks before the final `cache_to_layer` blocks, or the full encoder when
   `cache_to_layer=0`) against the base backbone:
   - **Unchanged prefix → reuses base cache:** e.g., warm-starting a
-    `cache_to_layer=2` run (`model.start_unfreezed=2`) from a checkpoint trained
-    with `cache_to_layer=1` automatically hits the existing vanilla
-    `cache_to_layer=2` cache without recaching, because blocks `0 .. N-3` were
-    frozen and remain identical to the base backbone. Likewise, a head-only
-    checkpoint reuses the base `cache_to_layer=0` cache.
+    `cache_to_layer=2` run from a checkpoint trained with `cache_to_layer=1`
+    automatically hits the existing vanilla `cache_to_layer=2` cache without
+    recaching (and automatically unfreezes the 2 uncached tail blocks), because
+    blocks `0 .. N-3` were frozen and remain identical to the base backbone.
+    Likewise, a head-only checkpoint reuses the base `cache_to_layer=0` cache.
   - **Modified prefix → isolated prefix hash:** if any tensor in the cached
     prefix differs from the base backbone, only those prefix tensors are hashed
     (`prefix:<hash>`) into the cache key, keeping tuned caches isolated from

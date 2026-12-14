@@ -207,11 +207,12 @@ def test_partial_cached_forward_trains_only_uncached_tail(
     params = ModelParams(
         backbone="test",
         architecture=architecture,
-        start_unfreezed=1,
         proj_dim=4,
         cross_attn_heads=2,
     )
-    model = model_cls(params, cache_to_layer=1)
+    model = model_module.build_pipeline_model(
+        torch.device("cpu"), params, cache_to_layer=1
+    )
     model.train()
     cached_tokens = [
         torch.randn(2, 3, 4),
@@ -250,10 +251,16 @@ def test_partial_cache_rejects_more_trainable_blocks_than_tail(monkeypatch, mode
     monkeypatch.setattr(
         model_module, "build_backbone", lambda *args, **kwargs: TinyBackbone()
     )
-    params = ModelParams(backbone="test", start_unfreezed=2)
+    params = ModelParams(backbone="test")
 
     with pytest.raises(ValueError, match="exceeds the 1 uncached tail blocks"):
-        model_cls(params, cache_to_layer=1)
+        model_module.build_pipeline_model(
+            torch.device("cpu"),
+            params,
+            cache_to_layer=1,
+            progressive_unfreeze=True,
+            starting_block=2,
+        )
 
 
 def test_full_depth_cached_model_freezes_backbone(monkeypatch):
@@ -280,8 +287,10 @@ def test_full_depth_cached_model_freezes_backbone(monkeypatch):
     )
     model = model_module.build_pipeline_model(
         torch.device("cpu"),
-        ModelParams(backbone="test", start_unfreezed=1),
+        ModelParams(backbone="test"),
         cache_to_layer=0,
+        progressive_unfreeze=True,
+        starting_block=1,
     )
 
     assert all(

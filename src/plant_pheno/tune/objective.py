@@ -12,6 +12,7 @@ from ..config import (
     scheduler_params_from_cfg,
     training_params_from_cfg,
 )
+from ..core import resolve_start_unfreezed
 from ..infra.seed import seed_everything
 from ..train import run_training
 from ..train.factory import DataPipeline
@@ -126,9 +127,18 @@ def make_objective(
             cfg,
             best_objective=1e-5,
             seed=trial_seed,
-            starting_block=model_params.start_unfreezed,
             pos_ratios=data.pos_ratios,
             backbone_decay=trial_params.get("backbone_decay"),
+        )
+        effective_start_unfreezed = resolve_start_unfreezed(
+            cache_to_layer=(
+                cfg.dataset.cache.cache_to_layer if cfg.dataset.cache.enable else None
+            ),
+            progressive_unfreeze=training_params.unfreeze,
+            starting_block=training_params.starting_block,
+        )
+        training_params = replace(
+            training_params, starting_block=effective_start_unfreezed
         )
 
         # ── Step 3: Optionally subsample the training set for this trial ──────

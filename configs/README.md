@@ -28,8 +28,8 @@ dispatch, so unsupported values fail early. Hydra group choices such as `env`,
 Progressive-only training controls are grouped under
 `train.progressive_unfreezing`. They default to disabled; select
 `experiment=unfreeze` or set `train.progressive_unfreezing.enabled=true` to turn
-them on. `model.start_unfreezed` separately controls how many backbone blocks
-start trainable.
+them on, and use `train.progressive_unfreezing.starting_block` (default `0`) to
+control how many tail blocks start trainable.
 
 Dataset inputs default to Parquet splits (`train.parquet`, `val.parquet`,
 `test.parquet`) indexed by `dataset.idx_col=gbifID` and `dataset.photo_idx_col=photo_id`.
@@ -40,8 +40,9 @@ default 2 GB) with a crash-resumable `index.jsonl` -> `index.parquet` index and
 `manifest.json` keyed by backbone, weights hash, preprocessing signature,
 `cache_to_layer`, `cache_views`, `dataset.name`, and split manifest hashes. With
 `dataset.cache.cache_to_layer=k`, the cache stores intermediate tokens after the
-first `N-k` transformer blocks and cached training runs only the final `k`
-blocks before the head. `model.start_unfreezed` must be no greater than `k`;
+first `N-k` transformer blocks, and non-progressive cached training runs and
+unfreezes all `k` tail blocks before the head (with progressive unfreezing,
+`train.progressive_unfreezing.starting_block` must be no greater than `k`).
 `cache_to_layer=0` caches full-depth outputs (`cls` or `patches`) for head-only
 training. Setting `dataset.cache.cache_views > 1` caches multiple augmented
 views for `train` while keeping `val` and `test` deterministic (1 view).

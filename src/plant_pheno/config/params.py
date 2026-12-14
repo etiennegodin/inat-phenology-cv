@@ -85,6 +85,7 @@ class ProgressiveUnfreezingConfig:
     cooldown: int = 3
     max_stages: int = 3
     blocks_per_stage: int = 1
+    starting_block: int = 0
 
 
 @dataclass
@@ -120,7 +121,6 @@ class ModelConfig:
 
     backbone: str = "bioclip"
     architecture: str = "mil_pooling"
-    start_unfreezed: int = 0
     backbone_checkpoint_path: str | None = None
     warm_start_head: bool = False
     dinov3: DinoV3Params = field(default_factory=DinoV3Params)
@@ -204,7 +204,6 @@ class ModelParams:
                           ``"dinov3_vits14"``).
     architecture        : Aggregation head: ``"mil_pooling"`` (default) or
                           ``"cross_attention"``.
-    start_unfreezed     : Number of backbone blocks unfrozen at initialisation.
     dinov3               : DINOv3-specific settings, including its optional local
                           pretrained checkpoint path.
 
@@ -228,7 +227,6 @@ class ModelParams:
     # -- Shared ----------------------------------------------------------------
     backbone: str
     architecture: str = "mil_pooling"
-    start_unfreezed: int = 0
     backbone_checkpoint_path: str | None = None
     warm_start_head: bool = False
     dinov3: DinoV3Params = field(default_factory=DinoV3Params)

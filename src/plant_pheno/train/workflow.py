@@ -333,7 +333,8 @@ def execute(
         if stage_block_count == 0:
             raise ValueError(
                 "Progressive unfreezing has no remaining backbone blocks to add. "
-                "Reduce model.start_unfreezed or disable progressive unfreezing."
+                "Reduce train.progressive_unfreezing.starting_block or"
+                " disable progressive unfreezing."
             )
         training_state.stages_states = create_stage_states(
             training_params=training_params,

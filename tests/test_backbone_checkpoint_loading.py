@@ -14,7 +14,6 @@ def _make_dinov3_params(**overrides) -> ModelParams:
     defaults = {
         "backbone": "dinov3",
         "architecture": "mil_pooling",
-        "start_unfreezed": 0,
     }
     defaults.update(overrides)
     return ModelParams(**defaults)
@@ -148,7 +147,7 @@ def test_prefix_aware_cache_hash_reuses_base_when_prefix_unchanged(tmp_path: Pat
     torch.manual_seed(0)
     base_bkb = build_backbone("dinov3")
     torch.manual_seed(0)
-    src_params = _make_dinov3_params(start_unfreezed=1)
+    src_params = _make_dinov3_params()
     src_model = build_pipeline_model(torch.device("cpu"), src_params, cache_to_layer=1)
 
     # Simulate a to_layer=1 run: only the last block and head are modified.
@@ -208,7 +207,7 @@ def test_prefix_aware_cache_hash_head_only_and_tail_invariance(tmp_path: Path):
     torch.manual_seed(0)
     base_bkb = build_backbone("dinov3")
     torch.manual_seed(0)
-    src_params = _make_dinov3_params(start_unfreezed=0)
+    src_params = _make_dinov3_params()
     src_model = build_pipeline_model(torch.device("cpu"), src_params, cache_to_layer=0)
 
     # Head-only change should still reuse the base hash even at to_layer=0.

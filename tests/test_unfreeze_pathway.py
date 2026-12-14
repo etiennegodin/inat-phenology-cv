@@ -104,8 +104,10 @@ def test_unfreeze_pathway_multiepoch_simulation():
         unfreeze=True,
     )
 
-    model_params = ModelParams(backbone="efficientnet", start_unfreezed=1)
-    model = build_pipeline_model(device, model_params)
+    model_params = ModelParams(backbone="efficientnet")
+    model = build_pipeline_model(
+        device, model_params, progressive_unfreeze=True, starting_block=1
+    )
     optim_params = OptimizerParams(base_lr=1e-3)
     optimizer = build_pipeline_optimizer(model, optim_params)
     scheduler = build_scheduler(optimizer, SchedulerParams())
@@ -274,8 +276,10 @@ def test_unfreeze_gradient_flow_and_weight_update():
     """Verify that unfreezing a stage enables gradients
     to flow and updates weights during optimizer.step()."""
     device = torch.device("cpu")
-    model_params = ModelParams(backbone="efficientnet", start_unfreezed=1)
-    model = build_pipeline_model(device, model_params)
+    model_params = ModelParams(backbone="efficientnet")
+    model = build_pipeline_model(
+        device, model_params, progressive_unfreeze=True, starting_block=1
+    )
     optimizer = build_pipeline_optimizer(model, OptimizerParams(base_lr=1e-3))
 
     block5 = model.backbone.get_trainable_blocks()[5]
@@ -312,8 +316,10 @@ def test_second_to_last_block_lr_smaller_than_last_block():
     than the last block.
     """
     device = torch.device("cpu")
-    model_params = ModelParams(backbone="efficientnet", start_unfreezed=2)
-    model = build_pipeline_model(device, model_params)
+    model_params = ModelParams(backbone="efficientnet")
+    model = build_pipeline_model(
+        device, model_params, progressive_unfreeze=True, starting_block=2
+    )
     optimizer = build_pipeline_optimizer(model, OptimizerParams(base_lr=1e-3))
     scheduler = build_scheduler(optimizer, SchedulerParams(warmup_epochs=3))
 
