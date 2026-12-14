@@ -17,9 +17,9 @@ paths:
   db_path: ${paths.data_root}/train.parquet
   checkpoint_path: ${paths.data_root}/checkpoints
   eval_db_path: ${paths.data_root}/model_evaluations.duckdb
-  inference_db_path: ${paths.data_root}/inference.duckdb
+  inference_db_path: ${paths.data_root}/inference/inference.duckdb
   sql_dir: ${paths.root}/queries
-  photo_target_dir: ${paths.data_root}/test_images
+  photo_target_dir: ${paths.data_root}/inference/photos
   optuna_storage: sqlite:///data/optuna.sqlite3
   cleanlab_db_path: ${paths.data_root}/cleanlab.duckdb
   corrections_dir: ${paths.data_root}/label_corrections
