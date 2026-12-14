@@ -18,6 +18,7 @@ defaults:
   - architecture: mil_pooling
   - command: train
   - experiment: null
+  - data_size_sweep: null
 
 # Shared dataset schema (not machine-specific)
 dataset:
