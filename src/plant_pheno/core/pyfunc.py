@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import mlflow
@@ -33,7 +34,11 @@ class PhenologyPyfunc(mlflow.pyfunc.PythonModel):
         self._set_device()
 
         with open(context.artifacts["model_params"]) as f:
-            self.model_params = ModelParams(**json.load(f))
+            self.model_params = replace(
+                ModelParams(**json.load(f)),
+                backbone_checkpoint_path=None,
+                warm_start_head=False,
+            )
 
         with open(context.artifacts["class_thresholds"]) as f:
             threshold_dict = json.load(f)

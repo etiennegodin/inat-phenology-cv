@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import torch
@@ -131,6 +131,15 @@ class Checkpoint:
                     )
             elif isinstance(model_params, dict):
                 model_params = ModelParams(**model_params)
+
+            # Full checkpoints already contain the entire model_state_dict;
+            # clear ancestor weight paths so loading doesn't require the
+            # original training machine's local files (e.g. /content/...).
+            model_params = replace(
+                model_params,
+                backbone_checkpoint_path=None,
+                warm_start_head=False,
+            )
 
             model = build_pipeline_model(device, model_params)
 

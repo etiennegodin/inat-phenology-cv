@@ -217,3 +217,22 @@ def test_checkpoint_size_reduction(tmp_path):
     size_no_opt = files_no_opt[0].stat().st_size
 
     assert size_no_opt < size_opt
+
+
+def test_checkpoint_from_file_ignores_missing_backbone_checkpoint_path(tmp_path):
+    model = create_dummy_model()
+    ckpt_dict = Checkpoint(model=model, optimizer=None, eval_metrics=None).to_dict()
+    ckpt_dict["model_params"]["backbone_checkpoint_path"] = "/content/data/backbone.pth"
+    ckpt_dict["model_params"]["warm_start_head"] = True
+
+    run_id = "test_run"
+    torch.save(ckpt_dict, tmp_path / f"{run_id}.pth")
+
+    reloaded = Checkpoint.from_file(
+        checkpoint_path=str(tmp_path),
+        run_id=run_id,
+        device=torch.device("cpu"),
+    )
+
+    assert reloaded.model.params.backbone_checkpoint_path is None
+    assert reloaded.model.params.warm_start_head is False
