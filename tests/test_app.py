@@ -700,3 +700,27 @@ def test_original_photo_endpoint_serves_cached_original_or_fallback(
         assert original_res.status_code == 200
         assert original_res.headers["content-type"] == "image/png"
         assert original_res.content == b"full-res-bytes"
+
+
+def test_app_lifespan_preloads_default_model_at_startup(tmp_path: Path):
+    db_path = tmp_path / "inference.duckdb"
+    photo_dir = tmp_path / "photos"
+    photo_dir.mkdir()
+    settings = AppSettings(
+        inference_params=InferenceParams(
+            model_name="test-model",
+            model_version=4,
+            db_path=str(db_path),
+            photo_target_dir=str(photo_dir),
+            sql_dir="queries",
+        ),
+        photo_cache_dir=photo_dir,
+    )
+    loaded = []
+    pipeline = FakePipeline(str(db_path))
+    pipeline.predictor._load_model = lambda: loaded.append("loaded")
+
+    app = create_app(settings=settings, pipeline=pipeline)
+    assert loaded == []
+    with TestClient(app):
+        assert loaded == ["loaded"]

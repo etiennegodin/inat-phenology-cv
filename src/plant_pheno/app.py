@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import mimetypes
 import os
 import urllib.error
 import urllib.request
 from collections import OrderedDict
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
@@ -43,6 +45,7 @@ DEFAULT_DOWNLOAD_RATE = 20
 _WEB_DIR = Path(__file__).parent / "web"
 _INDEX_PATH = _WEB_DIR / "index.html"
 _STATIC_DIR = _WEB_DIR / "static"
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -854,9 +857,21 @@ def create_app(
 
         return [events_by_idx[idx] for idx, _ in chunk_items]
 
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        load_fn = getattr(pipeline.predictor, "_load_model", None)
+        if callable(load_fn):
+            try:
+                with inference_lock:
+                    load_fn()
+            except Exception as exc:  # pragma: no cover - defensive startup guard
+                logger.warning("Failed to preload default model at startup: %s", exc)
+        yield
+
     application = FastAPI(
         title="iNaturalist Phenology Predictor",
         description="Run the local phenology model for iNaturalist observations.",
+        lifespan=lifespan,
     )
     if _STATIC_DIR.exists():
         application.mount(
