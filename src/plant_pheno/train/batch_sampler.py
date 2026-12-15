@@ -15,13 +15,15 @@ class MaxImagesBatchSampler(Sampler[list[int]]):
         self.max_images = max_images
         self.shuffle = shuffle
         self.seed = seed
+        self._epoch = 0
 
     def __iter__(self):
         indices = list(range(len(self.bag_sizes)))
 
         if self.shuffle:
             if self.seed is not None:
-                rng = random.Random(self.seed)
+                rng = random.Random(self.seed + self._epoch)
+                self._epoch += 1
                 rng.shuffle(indices)
             else:
                 random.shuffle(indices)
