@@ -1,0 +1,23 @@
+# @package _global_
+
+test: true
+model:
+    backbone: bioclip2
+dataset:
+    cache:
+        enable: true
+        cache_views: 1
+        cache_to_layer: 1
+
+dataloaders:
+    max_images: 1024
+    gradient_accumulation_steps: 1
+
+test_frac : 1.0
+
+hydra:
+  mode: MULTIRUN
+  sweeper:
+    params:
+
+        seed: 42,43,44
