@@ -28,7 +28,7 @@ from plant_pheno.core.model import CrossAttentionModel, MilAttentionModel
 from plant_pheno.train import dataset as dataset_module
 from plant_pheno.train import factory as factory_module
 from plant_pheno.train.batch_sampler import MaxImagesBatchSampler
-from plant_pheno.train.dataloader import collate_fn_cached
+from plant_pheno.train.dataloader import collate_fn_cached, collate_fn_cached_packed
 from plant_pheno.train.dataset import (
     CachedEmbeddingDataset,
     UncachedPhenologyDataset,
@@ -856,7 +856,7 @@ def test_collect_dataset_split_metadata_and_manifest_traceability(tmp_path):
     assert manifest["dataset_splits"] == splits
 
 
-def test_cached_data_pipeline_disables_workers_without_mutating_config(
+def test_cached_data_pipeline_preserves_workers_and_uses_packed_collate(
     monkeypatch, tmp_path
 ):
     dataset_params = DatasetParams(
@@ -888,6 +888,7 @@ def test_cached_data_pipeline_disables_workers_without_mutating_config(
 
     def capture_loader_params(datasets, params, **kwargs):
         seen["params"] = params
+        seen["collate"] = kwargs.get("collate")
         return "train", "val", "test"
 
     monkeypatch.setattr(
@@ -896,7 +897,67 @@ def test_cached_data_pipeline_disables_workers_without_mutating_config(
 
     factory_module.build_cached_data_pipeline(configs, tmp_path, device="cpu")
 
-    assert seen["params"].num_workers == 0
-    assert seen["params"].persistent_workers is False
-    assert loader_params.num_workers == 2
-    assert loader_params.persistent_workers is True
+    assert seen["params"].num_workers == 2
+    assert seen["params"].persistent_workers is True
+    assert seen["collate"] is collate_fn_cached_packed
+
+
+def test_packed_forward_matches_list_forward_for_mil_and_cross_attention():
+    torch.manual_seed(0)
+
+    # 1. MIL Attention equivalence (list vs packed)
+    mil_params = ModelParams(backbone="bioclip", architecture="mil_pooling")
+    mil_model = MilAttentionModel(mil_params)
+    mil_model.eval()
+    embed_dim = mil_model.backbone.output_dim
+    embs = [
+        torch.randn(2, embed_dim),
+        torch.randn(3, embed_dim),
+        torch.randn(1, embed_dim),
+    ]
+    stacked = torch.cat(embs, dim=0)
+    counts = [2, 3, 1]
+
+    preds_list, weights_list = mil_model.forward_from_embeddings(embs)
+    preds_packed, weights_packed = mil_model.forward_from_embeddings(
+        stacked, image_counts=counts, return_packed_weights=True
+    )
+    assert torch.allclose(preds_list, preds_packed, atol=1e-5)
+    for class_name in weights_list:
+        assert not weights_packed[class_name].requires_grad
+        assert torch.allclose(
+            torch.cat(weights_list[class_name], dim=0),
+            weights_packed[class_name],
+            atol=1e-5,
+        )
+
+    # 2. Cross-Attention equivalence (list vs packed)
+    ca_params = ModelParams(
+        backbone="bioclip",
+        architecture="cross_attention",
+        proj_dim=64,
+        cross_attn_heads=2,
+    )
+    ca_model = CrossAttentionModel(ca_params)
+    ca_model.eval()
+    patch_embs = [
+        torch.randn(2, 4, 768),
+        torch.randn(1, 4, 768),
+        torch.randn(3, 4, 768),
+    ]
+    ca_stacked = torch.cat(patch_embs, dim=0)
+    ca_counts = [2, 1, 3]
+
+    ca_preds_list, ca_weights_list = ca_model.forward_from_embeddings(patch_embs)
+    ca_preds_packed, ca_weights_packed = ca_model.forward_from_embeddings(
+        ca_stacked, image_counts=ca_counts, return_packed_weights=True
+    )
+    assert torch.allclose(ca_preds_list, ca_preds_packed, atol=1e-5)
+    assert not ca_weights_packed.requires_grad
+    for c_idx, class_name in enumerate(ca_weights_list):
+        for obs_idx, count in enumerate(ca_counts):
+            assert torch.allclose(
+                ca_weights_list[class_name][obs_idx],
+                ca_weights_packed[obs_idx, c_idx, : count * 4],
+                atol=1e-5,
+            )

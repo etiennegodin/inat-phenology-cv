@@ -29,7 +29,7 @@ train:
 dataloaders:
   batch_size: 8192
   max_images: 1024
-  num_workers: 2
+  num_workers: 4
   pin_memory: true
   persistent_workers: true
   use_max_images: true

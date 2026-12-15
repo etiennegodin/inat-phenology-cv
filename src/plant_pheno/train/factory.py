@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import itertools
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -13,7 +13,11 @@ from torch.utils.data import DataLoader
 from ..config import Config
 from ..core.backbone import BACKBONE_REGISTRY
 from ..utils import get_pos_ratios, get_pos_weights
-from .dataloader import build_pipeline_dataloaders, collate_fn, collate_fn_cached
+from .dataloader import (
+    build_pipeline_dataloaders,
+    collate_fn,
+    collate_fn_cached_packed,
+)
 from .dataset import build_cached_datasets, build_datasets
 
 if TYPE_CHECKING:
@@ -75,13 +79,9 @@ def build_cached_data_pipeline(
 
     train_loader, val_loader, test_loader = build_pipeline_dataloaders(
         datasets,
-        replace(
-            configs.dataloaders_params,
-            num_workers=0,
-            persistent_workers=False,
-        ),
+        configs.dataloaders_params,
         seed=seed,
-        collate=collate_fn_cached,
+        collate=collate_fn_cached_packed,
     )
 
     return DataPipeline(

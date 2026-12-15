@@ -17,8 +17,9 @@ from .checkpoint import Checkpoint, CheckpointSaver
 from .flow_control import ClassesObjectiveState, TrainingState, create_stage_states
 from .metrics import (
     EpochMetrics,
+    compute_batch_attention_entropy,
     compute_metrics,
-    log_attention_metrics,
+    log_attention_entropy_records,
     log_best_artifacts,
     log_epoch_metrics,
 )
@@ -41,6 +42,35 @@ if dtype == torch.float16:
     scaler = grad_scaler.GradScaler()
 
 
+def _unpack_and_transfer(
+    images: tuple[torch.Tensor, list[int]] | list[torch.Tensor],
+    device: device,
+) -> tuple[torch.Tensor, list[int]]:
+    """Transfer a packed or list batch to ``device`` in a single non-blocking copy."""
+    non_blocking = device.type == "cuda"
+    if (
+        isinstance(images, tuple)
+        and len(images) == 2
+        and isinstance(images[0], torch.Tensor)
+    ):
+        stacked, image_counts = images
+        return stacked.to(device, non_blocking=non_blocking), image_counts
+
+    image_counts = [img.size(0) for img in images]
+    stacked = torch.cat(images, dim=0)
+    return stacked.to(device, non_blocking=non_blocking), image_counts
+
+
+def _append_entropy_buffers(
+    buffers: dict[str, dict[str, list[np.ndarray]]],
+    batch_entropy: dict[str, tuple[np.ndarray, np.ndarray]],
+) -> None:
+    """Append per-batch CPU numpy entropy arrays into epoch accumulators."""
+    for class_name, (counts_arr, entropy_arr) in batch_entropy.items():
+        buffers[class_name]["img_count"].append(counts_arr)
+        buffers[class_name]["entropy"].append(entropy_arr)
+
+
 def train_one_epoch(
     epoch: int,
     model: PhenologyModel,
@@ -55,15 +85,15 @@ def train_one_epoch(
     """Train the model for one epoch with progress tracking and step logging."""
     data_time = 0.0
     compute_time = 0.0
-    total_loss = 0.0
-    classes_loss = {la: 0.0 for la in CLASS_ORDER}
+    total_loss_t = torch.zeros((), device=device, dtype=torch.float32)
+    classes_loss_t = torch.zeros(len(CLASS_ORDER), device=device, dtype=torch.float32)
     model.train()
 
     img_per_batch = []
     obs_per_batch = []
-    all_obs_weights = {}
-    for c in CLASS_ORDER:
-        all_obs_weights[c] = []
+    entropy_buffers: dict[str, dict[str, list[np.ndarray]]] = {
+        c: {"img_count": [], "entropy": []} for c in CLASS_ORDER
+    }
     logger.debug("")
     logger.debug(f"{'-' * 20} EPOCH {epoch} {'-' * 20} \n")
 
@@ -74,26 +104,24 @@ def train_one_epoch(
         dynamic_ncols=True,
     )
 
+    non_blocking = device.type == "cuda"
     t0 = time.perf_counter()
 
     optimizer.zero_grad(set_to_none=True)
 
     n_batches = len(dataloader)
+    forward_fn = model.forward_from_embeddings if use_cached else model
 
     for step, (images, labels, obs_ids) in enumerate(pbar):
-        indices = [img.size(0) for img in images]
-        total_img = sum(indices)
-        obs_count = len(indices)
-
-        obs_per_batch.append(obs_count)
-        img_per_batch.append(total_img)
-
         t1 = time.perf_counter()
         data_time += t1 - t0
 
-        labels: Tensor
-        inputs = [t.to(device) for t in images]
-        labels = labels.to(device)
+        inputs, image_counts = _unpack_and_transfer(images, device)
+        labels: Tensor = labels.to(device, non_blocking=non_blocking)
+
+        total_img = sum(image_counts)
+        obs_per_batch.append(len(image_counts))
+        img_per_batch.append(total_img)
 
         # True if this micro-batch completes an accumulation window,
         # or if it's the final (possibly partial) batch of the epoch.
@@ -101,83 +129,90 @@ def train_one_epoch(
             step + 1 == n_batches
         )
 
-        forward_fn = model.forward_from_embeddings if use_cached else model
         if device.type == "cuda":
             with autocast_mode.autocast(device_type=device.type, dtype=dtype):
-                predictions, class_weights = forward_fn(inputs)
+                predictions, class_weights = forward_fn(
+                    inputs,
+                    image_counts=image_counts,
+                    return_packed_weights=True,
+                )
                 raw_loss = criterion(predictions, labels)
                 class_loss = torch.mean(raw_loss, dim=0)
-                for i, c in enumerate(CLASS_ORDER):
-                    classes_loss[c] += class_loss[i].item()  # unscaled, for logging
                 loss = torch.mean(class_loss, dim=0)
+                scaled_loss = loss / accumulation_steps
 
-                scaled_loss = loss / accumulation_steps  # normalize BEFORE backward
-
-                if scaler is not None:
-                    scaler.scale(scaled_loss).backward()
-                    if is_step_boundary:
-                        scaler.step(optimizer)
-                        scaler.update()
-                        optimizer.zero_grad(set_to_none=True)
-                else:
-                    scaled_loss.backward()
-                    if is_step_boundary:
-                        optimizer.step()
-                        optimizer.zero_grad(set_to_none=True)
-            torch.cuda.synchronize()
+            # Exit autocast before backward & optimizer step (PyTorch AMP best practice)
+            if scaler is not None:
+                scaler.scale(scaled_loss).backward()
+                if is_step_boundary:
+                    scaler.step(optimizer)
+                    scaler.update()
+                    optimizer.zero_grad(set_to_none=True)
+            else:
+                scaled_loss.backward()
+                if is_step_boundary:
+                    optimizer.step()
+                    optimizer.zero_grad(set_to_none=True)
         else:
-            predictions, class_weights = forward_fn(inputs)
+            predictions, class_weights = forward_fn(
+                inputs,
+                image_counts=image_counts,
+                return_packed_weights=True,
+            )
             raw_loss = criterion(predictions, labels)
             class_loss = torch.mean(raw_loss, dim=0)
-            for i, c in enumerate(CLASS_ORDER):
-                classes_loss[c] += class_loss[i].item()
             loss = torch.mean(class_loss, dim=0)
-
             scaled_loss = loss / accumulation_steps
             scaled_loss.backward()
             if is_step_boundary:
                 optimizer.step()
                 optimizer.zero_grad(set_to_none=True)
 
+        # Accumulate losses on-device to avoid per-step CPU-GPU syncs
+        total_loss_t += loss.detach().float()
+        classes_loss_t += class_loss.detach().float()
+
+        # Compute attention entropy on-device per batch (no GPU tensor retention)
+        batch_entropy = compute_batch_attention_entropy(class_weights, image_counts)
+        _append_entropy_buffers(entropy_buffers, batch_entropy)
+
         t0 = time.perf_counter()
         compute_time += t0 - t1
 
-        current_loss = loss.item()
-        total_loss += current_loss
+        if log_step_interval > 0 and step % log_step_interval == 0:
+            current_loss = float(loss.detach().item())
+            avg_loss = float((total_loss_t / (step + 1)).item())
+            pbar.set_postfix(
+                {
+                    "loss": f"{current_loss:.4f}",
+                    "avg_loss": f"{avg_loss:.4f}",
+                    "imgs/batch": total_img,
+                }
+            )
+            if mlflow.active_run():
+                global_step = epoch * n_batches + step
+                mlflow.log_metric("train/batch_loss", current_loss, step=global_step)
 
-        for class_name, batch_weights in class_weights.items():
-            all_obs_weights[class_name].extend(batch_weights)
+    if device.type == "cuda":
+        t_sync = time.perf_counter()
+        torch.cuda.synchronize()
+        compute_time += time.perf_counter() - t_sync
 
-        pbar.set_postfix(
-            {
-                "loss": f"{current_loss:.4f}",
-                "avg_loss": f"{total_loss / (step + 1):.4f}",
-                "imgs/batch": total_img,
-            }
-        )
-
-        if (
-            mlflow.active_run()
-            and log_step_interval > 0
-            and step % log_step_interval == 0
-        ):
-            global_step = epoch * len(dataloader) + step
-            mlflow.log_metric("train/batch_loss", current_loss, step=global_step)
-
-    train_loss = total_loss / len(dataloader)
+    train_loss = float((total_loss_t / n_batches).item())
+    classes_loss_vals = (classes_loss_t / n_batches).cpu().tolist()
     if mlflow.active_run():
-        mlflow.log_metric("train/loss", train_loss, step=epoch)
-        for k, v in classes_loss.items():
-            c_loss = v / len(dataloader)
-            mlflow.log_metric(f"train/{k}_loss", c_loss, step=epoch)
+        train_metrics = {"train/loss": train_loss}
+        for c, val in zip(CLASS_ORDER, classes_loss_vals):
+            train_metrics[f"train/{c}_loss"] = float(val)
+        mlflow.log_metrics(train_metrics, step=epoch)
 
     logger.debug(
         f"Epoch {epoch} Train: Loss={train_loss:.6f} | "
-        f"Total Imgs={np.sum(img_per_batch)} | Total Obs={len(dataloader)}"
+        f"Total Imgs={np.sum(img_per_batch)} | Total Obs={n_batches}"
     )
 
     # Attention
-    log_attention_metrics(epoch, all_obs_weights, prefix="train")
+    log_attention_entropy_records(epoch, entropy_buffers, prefix="train")
 
     return train_loss, StepProfiling(data_time, compute_time)
 
@@ -195,16 +230,15 @@ def evaluate(
     data_time = 0.0
     compute_time = 0.0
 
-    total_loss = 0.0
-    classes_loss = {la: 0.0 for la in CLASS_ORDER}
+    total_loss_t = torch.zeros((), device=device, dtype=torch.float32)
+    classes_loss_t = torch.zeros(len(CLASS_ORDER), device=device, dtype=torch.float32)
 
-    all_preds_bin = []
     all_labels = []
     all_preds_raw = []
     all_obs_ids = []
-    observations_attention_weights: dict[str, list[torch.Tensor]] = {}
-    for c in CLASS_ORDER:
-        observations_attention_weights[c] = []
+    entropy_buffers: dict[str, dict[str, list[np.ndarray]]] = {
+        c: {"img_count": [], "entropy": []} for c in CLASS_ORDER
+    }
 
     model.eval()
 
@@ -215,54 +249,68 @@ def evaluate(
         dynamic_ncols=True,
     )
 
+    non_blocking = device.type == "cuda"
+    n_batches = len(dataloader)
     forward_fn = model.forward_from_embeddings if use_cached else model
     t0 = time.perf_counter()
     with torch.no_grad():
         for step, (images, labels, obs_ids) in enumerate(pbar):
-            all_obs_ids.extend(obs_ids)
-            labels: Tensor
-            inputs = [t.to(device) for t in images]
-            labels = labels.to(device)
-
             t1 = time.perf_counter()
             data_time += t1 - t0
 
+            all_obs_ids.extend(obs_ids)
+            inputs, image_counts = _unpack_and_transfer(images, device)
+            labels_dev: Tensor = labels.to(device, non_blocking=non_blocking)
+
             if device.type == "cuda":
                 with autocast_mode.autocast(device_type=device.type, dtype=dtype):
-                    predictions, class_weights = forward_fn(inputs)
-                    torch.cuda.synchronize()
+                    predictions, class_weights = forward_fn(
+                        inputs,
+                        image_counts=image_counts,
+                        return_packed_weights=True,
+                    )
+                    raw_loss = criterion(predictions, labels_dev)
+                    class_loss = torch.mean(raw_loss, dim=0)
+                    loss = torch.mean(class_loss, dim=0)
             else:
-                predictions, class_weights = forward_fn(inputs)
+                predictions, class_weights = forward_fn(
+                    inputs,
+                    image_counts=image_counts,
+                    return_packed_weights=True,
+                )
+                raw_loss = criterion(predictions, labels_dev)
+                class_loss = torch.mean(raw_loss, dim=0)
+                loss = torch.mean(class_loss, dim=0)
 
-            raw_loss = criterion(predictions, labels)
-            class_loss = torch.mean(raw_loss, dim=0)
-            for i, c in enumerate(CLASS_ORDER):
-                classes_loss[c] += class_loss[i].item()
-            loss = torch.mean(class_loss, dim=0)
-            total_loss += loss.item()
+            total_loss_t += loss.detach().float()
+            classes_loss_t += class_loss.detach().float()
 
             preds_raw = torch.sigmoid(predictions)
-            preds_bin = (preds_raw >= 0.5).float()
-
-            all_preds_bin.append(preds_bin.detach().float().cpu())
-            all_labels.append(labels.detach().float().cpu())
+            all_labels.append(labels.float())
             all_preds_raw.append(preds_raw.detach().float().cpu())
-            for class_name, batch_weights in class_weights.items():
-                observations_attention_weights[class_name].extend(batch_weights)
+
+            batch_entropy = compute_batch_attention_entropy(class_weights, image_counts)
+            _append_entropy_buffers(entropy_buffers, batch_entropy)
+
             t0 = time.perf_counter()
             compute_time += t0 - t1
-            pbar.set_postfix({"val_loss": f"{total_loss / (step + 1):.4f}"})
+
+    if device.type == "cuda":
+        t_sync = time.perf_counter()
+        torch.cuda.synchronize()
+        compute_time += time.perf_counter() - t_sync
 
     all_labels_np = torch.cat(all_labels).numpy()
     all_preds_raw_np = torch.cat(all_preds_raw).numpy()
 
-    val_loss = total_loss / len(dataloader)
+    val_loss = float((total_loss_t / n_batches).item())
+    classes_loss_vals = (classes_loss_t / n_batches).cpu().tolist()
 
     if mlflow.active_run():
-        mlflow.log_metric("val/loss", val_loss, step=epoch)
-        for k, v in classes_loss.items():
-            c_loss = v / len(dataloader)
-            mlflow.log_metric(f"val/{k}_loss", c_loss, step=epoch)
+        val_metrics = {"val/loss": val_loss}
+        for c, val in zip(CLASS_ORDER, classes_loss_vals):
+            val_metrics[f"val/{c}_loss"] = float(val)
+        mlflow.log_metrics(val_metrics, step=epoch)
 
     t1 = time.perf_counter()
 
@@ -285,7 +333,7 @@ def evaluate(
     log_metrics_time = time.perf_counter() - t2
     t2 = time.perf_counter()
 
-    log_attention_metrics(epoch, observations_attention_weights, prefix="val")
+    log_attention_entropy_records(epoch, entropy_buffers, prefix="val")
     log_attention_metrics_time = time.perf_counter() - t2
 
     metrics_time = MetricsProfiling(
@@ -369,13 +417,16 @@ def execute(
         epoch_scheduler_time = time.perf_counter() - t0
 
         if mlflow.active_run():
+            lr_metrics = {}
             for group, lr in zip(optimizer.param_groups, current_lr):
                 name = group.get("name")
                 if name:
                     metric_name = (
                         "lr/head" if name == "classifier_head" else f"lr/{name}"
                     )
-                    mlflow.log_metric(metric_name, float(lr), step=epoch)
+                    lr_metrics[metric_name] = float(lr)
+            if lr_metrics:
+                mlflow.log_metrics(lr_metrics, step=epoch)
 
         eval_metrics, eval_profile, metrics_profile = evaluate(
             model=model,

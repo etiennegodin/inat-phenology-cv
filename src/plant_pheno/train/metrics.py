@@ -10,6 +10,7 @@ import mlflow
 import numpy as np
 import pandas as pd
 import seaborn as sns
+import torch
 from sklearn.metrics import (
     auc,
     average_precision_score,
@@ -523,56 +524,197 @@ def log_best_artifacts(metrics: EpochMetrics | None) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Attention metrics (unchanged)
+# Attention metrics
 # ---------------------------------------------------------------------------
+
+
+def compute_batch_attention_entropy(
+    class_weights: dict[str, list[Any]] | dict[str, torch.Tensor] | torch.Tensor,
+    image_counts: list[int],
+) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Compute per-observation normalized attention entropy on-device per batch.
+
+    Supports packed MIL weights (``dict[str, Tensor(total_images, 1)]``),
+    packed Cross-Attention weights (``Tensor(B, C, max_tokens)``), and legacy
+    unpacked weight lists. Always detaches tensors and returns tiny CPU numpy
+    arrays so no GPU tensors or autograd graphs are retained across batches.
+
+    Args:
+        class_weights: Attention weights returned by the model forward pass.
+        image_counts: Number of images per observation in the batch.
+
+    Returns:
+        Mapping ``class_name -> (counts_arr, entropy_arr)`` containing only
+        observations with at least 2 attended elements.
+    """
+    results: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    if not image_counts:
+        return results
+
+    with torch.no_grad():
+        # Case 1: Packed Cross-Attention tensor of shape (B, C, max_tokens)
+        if isinstance(class_weights, torch.Tensor):
+            attn = class_weights.detach().float()
+            batch_size, _, max_tokens = attn.shape
+            max_imgs = max(image_counts)
+            num_patches = max_tokens // max_imgs if max_imgs > 0 else 1
+            token_counts = torch.tensor(
+                [c * num_patches for c in image_counts],
+                device=attn.device,
+                dtype=torch.long,
+            )
+            valid_obs = token_counts >= 2
+            if not valid_obs.any():
+                return results
+
+            valid_mask = (
+                torch.arange(max_tokens, device=attn.device).unsqueeze(0)
+                < token_counts.unsqueeze(1)
+            ).unsqueeze(1)  # (B, 1, max_tokens)
+            safe_w = attn.clamp(min=0.0)
+            term = torch.where(
+                valid_mask,
+                -safe_w * torch.log(safe_w + 1e-12),
+                torch.zeros_like(safe_w),
+            )
+            entropy = term.sum(dim=-1)  # (B, C)
+            log_counts = torch.log(token_counts.clamp(min=2).float()).unsqueeze(1)
+            norm_entropy = (entropy / log_counts)[valid_obs].cpu().numpy()
+            counts_np = token_counts[valid_obs].cpu().numpy()
+            for c, class_name in enumerate(CLASS_ORDER):
+                results[class_name] = (counts_np, norm_entropy[:, c])
+            return results
+
+        # Case 2: Packed MIL dict[str, Tensor(total_images, 1)]
+        first_val = next(iter(class_weights.values()), None)
+        if isinstance(first_val, torch.Tensor):
+            device = first_val.device
+            counts = torch.tensor(image_counts, device=device, dtype=torch.long)
+            valid_obs = counts >= 2
+            if not valid_obs.any():
+                return results
+
+            num_obs = len(image_counts)
+            obs_ids = torch.repeat_interleave(
+                torch.arange(num_obs, device=device), counts
+            )
+            log_counts = torch.log(counts.clamp(min=2).float())
+            counts_np = counts[valid_obs].cpu().numpy()
+
+            for class_name, weights_t in class_weights.items():
+                w = weights_t.detach().float().squeeze(-1)
+                term = -w * torch.log(w.clamp(min=0.0) + 1e-12)
+                ent = torch.zeros(num_obs, device=device, dtype=torch.float32)
+                ent.index_add_(0, obs_ids, term)
+                norm_ent = (ent / log_counts)[valid_obs].cpu().numpy()
+                results[class_name] = (counts_np, norm_ent)
+            return results
+
+    # Case 3: Legacy unpacked dict[str, list[Tensor | ndarray]]
+    for class_name, obs_weights_list in class_weights.items():
+        rec = compute_attention_values(obs_weights_list)
+        if rec:
+            results[class_name] = (
+                np.asarray(rec["img_count"]),
+                np.asarray(rec["entropy"]),
+            )
+    return results
+
+
+def _log_attention_plot_and_scalars(
+    epoch: int,
+    per_class_records: dict[str, tuple[np.ndarray, np.ndarray]],
+    prefix: str = "val",
+) -> None:
+    """Log batched attention entropy scalars and pre-aggregated line plot."""
+    all_attn_metrics: dict[str, float] = {}
+    classes_df = []
+
+    for named_class, (counts_arr, entropy_arr) in per_class_records.items():
+        if len(entropy_arr) == 0:
+            continue
+        all_attn_metrics[f"{prefix}/attention/{named_class}/entropy"] = float(
+            np.mean(entropy_arr)
+        )
+        all_attn_metrics[f"{prefix}/attention/{named_class}/entropy_std"] = float(
+            np.std(entropy_arr)
+        )
+        all_attn_metrics[f"{prefix}/attention/{named_class}/entropy_max"] = float(
+            np.max(entropy_arr)
+        )
+        all_attn_metrics[f"{prefix}/attention/{named_class}/entropy_min"] = float(
+            np.min(entropy_arr)
+        )
+        classes_df.append(
+            pd.DataFrame(
+                {
+                    "img_count": counts_arr,
+                    "entropy": entropy_arr,
+                    "class": named_class,
+                }
+            )
+        )
+
+    if all_attn_metrics and mlflow.active_run():
+        mlflow.log_metrics(all_attn_metrics, step=epoch)
+
+    if classes_df and mlflow.active_run():
+        df = pd.concat(classes_df, ignore_index=True)
+        # Pre-aggregate means to avoid expensive seaborn bootstrap CI on 50k+ rows
+        mean_df = df.groupby(["class", "img_count"], as_index=False)["entropy"].mean()
+        fig, attn_ax = plt.subplots()
+        sns.lineplot(
+            mean_df,
+            x="img_count",
+            y="entropy",
+            hue="class",
+            errorbar=None,
+            ax=attn_ax,
+        )
+        attn_ax.set_ylim(0, 1.1)
+        max_count = int(mean_df["img_count"].max())
+        if max_count > 2:
+            attn_ax.set_xlim(2, max_count)
+        attn_ax.set_xlabel("n_images")
+        attn_ax.set_ylabel("Mean Normalized Entropy")
+        attn_ax.set_title("Mean Normalized Entropy by image count", fontsize=10)
+        try:
+            mlflow.log_figure(
+                fig, f"plots/epoch_{epoch:03d}/{prefix}_multi_class_attention.png"
+            )
+        finally:
+            plt.close(fig)
+
+
+def log_attention_entropy_records(
+    epoch: int,
+    entropy_buffers: dict[str, dict[str, list[np.ndarray]]],
+    prefix: str = "val",
+) -> None:
+    """Log pre-computed per-batch attention entropy buffers to MLflow."""
+    per_class: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    for named_class, buf in entropy_buffers.items():
+        if buf["entropy"]:
+            per_class[named_class] = (
+                np.concatenate(buf["img_count"]),
+                np.concatenate(buf["entropy"]),
+            )
+    _log_attention_plot_and_scalars(epoch, per_class, prefix=prefix)
 
 
 def log_attention_metrics(
     epoch: int, obs_weights_dict: dict[str, list[Any]], prefix: str = "val"
 ):
-    classes_df = []
-
-    # Get attention values per class, accumulate binned for single plot
+    """Compute and log attention entropy metrics from per-observation weight lists."""
+    per_class: dict[str, tuple[np.ndarray, np.ndarray]] = {}
     for named_class, obs_weights_list in obs_weights_dict.items():
         entropies_records = compute_attention_values(obs_weights_list)
         if entropies_records:
-            attn_metrics = {
-                f"attention/{named_class}/entropy": float(
-                    np.mean(entropies_records["entropy"])
-                ),
-                f"attention/{named_class}/entropy_std": float(
-                    np.std(entropies_records["entropy"])
-                ),
-                f"attention/{named_class}/entropy_max": float(
-                    np.max(entropies_records["entropy"])
-                ),
-                f"attention/{named_class}/entropy_min": float(
-                    np.min(entropies_records["entropy"])
-                ),
-            }
-            df_temp = pd.DataFrame(entropies_records)
-            df_temp["class"] = named_class
-            classes_df.append(df_temp)
-            if mlflow.active_run():
-                for k, v in attn_metrics.items():
-                    mlflow.log_metric(f"{prefix}/{k}", v, step=epoch)
-
-    if classes_df:
-        # Single plot for attention binned
-        df = pd.concat(classes_df, ignore_index=True)
-        attn_ax = sns.lineplot(df, x="img_count", y="entropy", hue="class")
-        plt.ylim(0, 1.1)
-        plt.xlim(2, max(df["img_count"]))
-        attn_ax.set_xlabel("n_images")
-        attn_ax.set_ylabel("Mean Normalized Entropy")
-        attn_ax.set_title("Mean Normalized Entropy by image count", fontsize=10)
-        attn_fig = attn_ax.figure
-
-        if mlflow.active_run():
-            mlflow.log_figure(
-                attn_fig, f"plots/epoch_{epoch:03d}/{prefix}_multi_class_attention.png"
+            per_class[named_class] = (
+                np.asarray(entropies_records["img_count"]),
+                np.asarray(entropies_records["entropy"]),
             )
-            plt.close(attn_fig)
+    _log_attention_plot_and_scalars(epoch, per_class, prefix=prefix)
 
 
 def compute_attention_values(
