@@ -116,6 +116,7 @@ class HistoryEntry(BaseModel):
     model_version: int | None
     model_uri: str
     predicted_at: str
+    thumbnail_url: str | None = None
     labels: list[LabelPrediction]
 
 
@@ -408,9 +409,15 @@ def _query_history(db_path: str, limit: int) -> list[HistoryEntry]:
                     m.thresholds,
                     p.raw_preds,
                     p.bin_preds,
-                    CAST(p.predicted_at AS VARCHAR) AS predicted_at
+                    CAST(p.predicted_at AS VARCHAR) AS predicted_at,
+                    ph.first_photo_id
                 FROM serving.predictions p
                 JOIN serving.models m ON p.model_id = m.model_id
+                LEFT JOIN (
+                    SELECT observation_id, MIN(photo_id) AS first_photo_id
+                    FROM serving.photos
+                    GROUP BY observation_id
+                ) ph ON p.observation_id = ph.observation_id
                 ORDER BY p.predicted_at DESC
                 LIMIT ?
                 """,
@@ -421,7 +428,17 @@ def _query_history(db_path: str, limit: int) -> list[HistoryEntry]:
 
     entries: list[HistoryEntry] = []
     for row in rows:
-        obs_id, m_name, m_ver, m_uri, thresholds, raw_preds, bin_preds, pred_at = row
+        (
+            obs_id,
+            m_name,
+            m_ver,
+            m_uri,
+            thresholds,
+            raw_preds,
+            bin_preds,
+            pred_at,
+            first_photo_id,
+        ) = row
         thresh_list = list(thresholds or [0.5] * len(CLASS_ORDER))
         raw_list = list(raw_preds or [])
         bin_list = list(bin_preds or [])
@@ -435,6 +452,11 @@ def _query_history(db_path: str, limit: int) -> list[HistoryEntry]:
                 model_version=int(m_ver) if m_ver is not None else None,
                 model_uri=str(m_uri),
                 predicted_at=str(pred_at),
+                thumbnail_url=(
+                    f"/api/photos/{int(first_photo_id)}"
+                    if first_photo_id is not None
+                    else None
+                ),
                 labels=[
                     LabelPrediction(
                         name=class_name,

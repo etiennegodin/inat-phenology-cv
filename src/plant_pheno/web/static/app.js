@@ -17,7 +17,8 @@ const state = {
   activeTab: "single",
   returnTab: null,
   singleController: null,
-  batchController: null
+  batchController: null,
+  fullResCache: new Map()
 };
 
 // Elements
@@ -228,26 +229,42 @@ function setModalZoom(zoom) {
   }
 }
 
-function openPhotoModal(photo, index) {
-  const baseTitle = `Photo ${index + 1} (#${photo.photo_id})`;
-  modalTitle.textContent = `${baseTitle} — loading full resolution…`;
-  modalImage.src = photo.image_url;
-  setModalZoom("fit");
+function prefetchFullResPhoto(photo) {
+  const cached = state.fullResCache.get(photo.photo_id);
+  if (cached) return cached.promise;
 
   const fullResUrl = `/api/photos/${photo.photo_id}/original`;
-  const preloader = new Image();
-  preloader.onload = () => {
-    if (!photoModal.classList.contains("hidden") && modalTitle.textContent.startsWith(baseTitle)) {
-      modalImage.src = fullResUrl;
-      modalTitle.textContent = `${baseTitle} (${preloader.naturalWidth}×${preloader.naturalHeight})`;
-    }
+  const entry = {
+    url: photo.image_url,
+    width: null,
+    height: null,
+    promise: null
   };
-  preloader.onerror = () => {
-    if (!photoModal.classList.contains("hidden") && modalTitle.textContent.startsWith(baseTitle)) {
-      modalTitle.textContent = baseTitle;
-    }
-  };
-  preloader.src = fullResUrl;
+  entry.promise = new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      entry.url = fullResUrl;
+      entry.width = img.naturalWidth;
+      entry.height = img.naturalHeight;
+      resolve(entry);
+    };
+    img.onerror = () => {
+      resolve(entry);
+    };
+    img.src = fullResUrl;
+  });
+  state.fullResCache.set(photo.photo_id, entry);
+  return entry.promise;
+}
+
+async function openPhotoModal(photo, index) {
+  const baseTitle = `Photo ${index + 1} (#${photo.photo_id})`;
+  const resolved = await prefetchFullResPhoto(photo);
+  modalTitle.textContent = resolved.width
+    ? `${baseTitle} (${resolved.width}×${resolved.height})`
+    : baseTitle;
+  modalImage.src = resolved.url;
+  setModalZoom("fit");
 
   modalAttention.replaceChildren();
   for (const [name, weight] of Object.entries(photo.attention)) {
@@ -468,6 +485,7 @@ function createLabelCard(label) {
 }
 
 function createPhotoCard(photo, index) {
+  prefetchFullResPhoto(photo);
   const card = document.createElement("article");
   card.className = "photo-card";
 
@@ -897,7 +915,21 @@ async function loadHistory() {
       const tr = document.createElement("tr");
 
       const obsTd = document.createElement("td");
-      obsTd.textContent = `#${entry.observation_id}`;
+      const obsWrap = document.createElement("div");
+      obsWrap.className = "history-obs-cell";
+      if (entry.thumbnail_url) {
+        const thumb = document.createElement("img");
+        thumb.className = "history-thumb";
+        thumb.src = entry.thumbnail_url;
+        thumb.alt = `Observation ${entry.observation_id}`;
+        thumb.loading = "lazy";
+        thumb.onerror = () => thumb.remove();
+        obsWrap.append(thumb);
+      }
+      const obsText = document.createElement("span");
+      obsText.textContent = `#${entry.observation_id}`;
+      obsWrap.append(obsText);
+      obsTd.append(obsWrap);
 
       const modelTd = document.createElement("td");
       modelTd.textContent = `${entry.model_name} (v${entry.model_version ?? "?"})`;

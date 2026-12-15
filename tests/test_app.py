@@ -445,6 +445,7 @@ def test_history_endpoints_return_saved_predictions_and_detail(app_setup):
     assert len(entries) == 1
     assert entries[0]["observation_id"] == 42
     assert entries[0]["model_name"] == "test-model"
+    assert entries[0]["thumbnail_url"] == "/api/photos/103"
 
     assert detail_res.status_code == 200
     detail = detail_res.json()
