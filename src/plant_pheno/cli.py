@@ -360,7 +360,7 @@ def val_cmd(cfg: DictConfig):
 
         # Get registered model run_id
         run_id = resolve_run_id_from_registered_model(
-            mlflow_uri=mlflow_uri, model_name=model_name, model_version=model_version
+            model_name=model_name, model_version=model_version
         )
 
         if run_id is None:

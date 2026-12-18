@@ -9,6 +9,7 @@ from hydra import compose, initialize_config_dir
 
 from plant_pheno import cli
 from plant_pheno.config import CHECKPOINT_SHA256_TAG, CONFIG_DIR
+from plant_pheno.infra import mlflow_helpers
 from plant_pheno.train.checkpoint import CheckpointSaver
 from plant_pheno.utils import file_sha256
 
@@ -51,6 +52,7 @@ def _setup_eval_stubs(
     monkeypatch.setattr(cli, "cfg_to_runtime", lambda _cfg: runtime)
     monkeypatch.setattr(cli, "set_device", lambda _dev: torch.device("cpu"))
     monkeypatch.setattr(cli, "resolve_uri", lambda: "file:///tmp/mlruns")
+    monkeypatch.setattr(mlflow_helpers, "resolve_uri", lambda: "file:///tmp/mlruns")
     monkeypatch.setattr(cli.mlflow, "set_tracking_uri", lambda _uri: None)
 
     def fake_from_file(checkpoint_path, run_id, device):
@@ -82,6 +84,7 @@ def _setup_eval_stubs(
         )
 
     monkeypatch.setattr(cli, "MlflowClient", fake_client)
+    monkeypatch.setattr(mlflow_helpers, "MlflowClient", fake_client)
 
     def fake_execute(rt, model, training_params, eval_params, device):
         calls["executed"].append((rt, model, training_params, eval_params, device))
@@ -223,7 +226,7 @@ def test_eval_cli_registered_model_uses_local_when_sha256_matches(
 
     cli.val_cmd(cfg)
 
-    assert calls["mlflow_client_inits"] == 1
+    assert calls["mlflow_client_inits"] == 2
     assert len(calls["local_loads"]) == 1
     assert calls["registry_loads"] == []
     assert calls["executed"][0][1] is local_model
