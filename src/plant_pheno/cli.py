@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -10,13 +11,14 @@ import hydra
 import mlflow
 import optuna
 from dotenv import load_dotenv
-from mlflow import MlflowException
+from mlflow import MlflowClient, MlflowException
 from omegaconf import DictConfig, OmegaConf
 from sqlalchemy.engine import make_url
 from torch import cuda
 
-from . import cache, train
+from . import cache, evaluation, train
 from .config import (
+    CHECKPOINT_SHA256_TAG,
     CONFIG_DIR,
     OPTUNA_PRUNERS,
     OPTUNA_SAMPLERS,
@@ -33,7 +35,6 @@ from .config import (
 )
 from .config.choices import format_available_choices, validate_config_choices
 from .core.device import get_device, set_device
-from .data import log_model_evaluation
 from .inference import InatInferencePipeline
 from .infra import (
     init_logger,
@@ -45,11 +46,12 @@ from .infra import (
 )
 from .status import status
 from .train import (
-    build_cached_data_pipeline,
-    build_data_pipeline,
+    Checkpoint,
+    build_train_cached_data_pipeline,
+    build_train_data_pipeline,
 )
 from .tune import load_tune_resume_config, make_objective, resolve_study_name
-from .utils import _instantiate
+from .utils import _instantiate, file_sha256
 
 if TYPE_CHECKING:
     from .core.model import PhenologyModel
@@ -144,9 +146,13 @@ def train_cmd(cfg: DictConfig):
 
     if runtime.dataset_params.cache.enable:
         cache_dir = cache.ensure_cached_embeddings(runtime, model_params, cfg.seed)
-        data = build_cached_data_pipeline(runtime, cache_dir, device, seed=cfg.seed)
+        data = build_train_cached_data_pipeline(
+            runtime, cache_dir, device, seed=cfg.seed
+        )
     else:
-        data = build_data_pipeline(runtime, cfg.model.backbone, device, seed=cfg.seed)
+        data = build_train_data_pipeline(
+            runtime, cfg.model.backbone, device, seed=cfg.seed
+        )
 
     resolve_mlflow_experiment(cfg)
 
@@ -203,9 +209,13 @@ def tune_cmd(cfg: DictConfig):
         cache_dir = cache.ensure_cached_embeddings(
             runtime, default_model_params, cfg.seed
         )
-        data = build_cached_data_pipeline(runtime, cache_dir, device, seed=cfg.seed)
+        data = build_train_cached_data_pipeline(
+            runtime, cache_dir, device, seed=cfg.seed
+        )
     else:
-        data = build_data_pipeline(runtime, cfg.model.backbone, device, seed=cfg.seed)
+        data = build_train_data_pipeline(
+            runtime, cfg.model.backbone, device, seed=cfg.seed
+        )
 
     with mlflow.start_run(run_id=run_id) as parent_run:
         parent_run_id = parent_run.info.run_id
@@ -315,67 +325,97 @@ def inference_cmd(cfg: DictConfig):
 @_command("eval")
 def val_cmd(cfg: DictConfig):
     runtime = cfg_to_runtime(cfg)
-    print("Connecting to mlflow")
     device = set_device(cfg.eval.device)
-    mlflow.set_tracking_uri(resolve_uri())
-    device = set_device(cfg.eval.device)
-    model_uri = f"models:/{cfg.eval.model_name}/{cfg.eval.model_version}"
-
-    try:
-        python_model: PhenologyModel = mlflow.pytorch.load_model(
-            model_uri, map_location=device
-        )
-        python_model.to(device)
-    except MlflowException:
-        model = mlflow.pyfunc.load_model(model_uri)
-        python_model: PhenologyModel = model._model_impl.python_model.model
-
-    backbone_name = python_model.params.backbone
 
     training_params = training_params_from_cfg(cfg, best_objective=1e-5)
     eval_params = eval_params_from_cfg(cfg)
 
-    data = build_data_pipeline(runtime, backbone_name, device, seed=cfg.seed)
-
-    if eval_params.split == "val":
-        split = data.val_loader
-    elif eval_params.split == "test":
-        split = data.test_loader
-    else:
-        raise UserWarning(
-            f"{eval_params.split} not valid. Please choose betwen 'val' or 'test' "
-        )
-
-    eval_metrics, _, _ = train.evaluate(
-        model=python_model,
-        dataloader=split,
-        criterion=data.criterion,
-        device=device,
-        epoch=0,
-        pos_ratios=training_params.pos_ratios,
-        use_cached=False,
-    )
-    from pprint import pprint
-
-    pprint(eval_metrics)
-
-    if not eval_params.no_db:
-        eval_db_path = eval_params.eval_db_path or cfg.paths_params.eval_db_path
-        eval_id = log_model_evaluation(
-            eval_db_path=eval_db_path,
-            model_name=eval_params.model_name,
-            model_version=eval_params.model_version,
-            split=eval_params.split,
-            dataset_path=runtime.paths_params.db_path,
-            dataset_table=runtime.dataset_params.val_split,
-            seed=cfg.seed,
-            is_test_mode=cfg.test,
-            metrics=eval_metrics,
-        )
+    # Load model from provided run_id if provided
+    if eval_params.run_id is not None:
+        model = Checkpoint.from_file(
+            checkpoint_path=runtime.paths_params.checkpoint_path,
+            run_id=eval_params.run_id,
+            device=device,
+        ).model
         print(
-            f"\n[DB] Model evaluation results committed to "
-            f"'{eval_db_path}' (eval_id: {eval_id})"
+            f"Loaded model from {runtime.paths_params.checkpoint_path}/"
+            f"{eval_params.run_id}.pth"
         )
+
+    # Fallback to mlflow
+    else:
+        print("Connecting to mlflow")
+        mlflow_uri = resolve_uri()
+        client = MlflowClient(mlflow_uri)
+
+        model_name, model_version = eval_params.model_name, eval_params.model_version
+
+        # Get registered model run_id
+        mv = client.get_model_version(model_name, str(model_version))
+        run_id = mv.run_id
+
+        if not run_id:
+            raise UserWarning(
+                f"Unexpected error, model {model_name}_{model_version} doesn't"
+                " have a run_id"
+            )
+
+        # Store run_id to eval_params if found
+        eval_params = replace(eval_params, run_id=run_id)
+        target_path = Path(f"{runtime.paths_params.checkpoint_path}/{run_id}.pth")
+
+        use_local = False
+
+        # Load from checkpoint dir if exists
+        if target_path.exists() and target_path.is_file():
+            expected_sha = client.get_run(run_id).data.tags.get(CHECKPOINT_SHA256_TAG)
+            if expected_sha is None:
+                print(
+                    f"[warn] No {CHECKPOINT_SHA256_TAG} tag on run {run_id}; "
+                    f"loading local checkpoint {target_path}"
+                )
+                use_local = True
+            else:
+                actual_sha = file_sha256(target_path)
+                if actual_sha == expected_sha:
+                    print(f"Verified {CHECKPOINT_SHA256_TAG} ({actual_sha[:12]}...)")
+                    use_local = True
+                else:
+                    print(
+                        f"[warn] Checkpoint SHA-256 mismatch for {target_path} "
+                        f"(local={actual_sha[:12]} != mlflow={expected_sha[:12]}). "
+                        "Falling back to MLflow registry."
+                    )
+
+        if use_local:
+            model = Checkpoint.from_file(
+                checkpoint_path=runtime.paths_params.checkpoint_path,
+                run_id=run_id,
+                device=device,
+            ).model
+            print(
+                f"Loaded model from {runtime.paths_params.checkpoint_path}/"
+                f"{eval_params.run_id}.pth"
+            )
+
+        # Last fallback to mlflow registry
+        else:
+            print(f"Failed to find run {run_id}. Fallback")
+            mlflow.set_tracking_uri(mlflow_uri)
+            model_uri = f"models:/{cfg.eval.model_name}/{cfg.eval.model_version}"
+            try:
+                model: PhenologyModel = mlflow.pytorch.load_model(
+                    model_uri, map_location=device
+                )
+                model.to(device)
+
+            except MlflowException:
+                pyfunc_model = mlflow.pyfunc.load_model(model_uri)
+                model: PhenologyModel = pyfunc_model._model_impl.python_model.model
+
+            print(f"Loaded model {model_uri} from mlflow registry")
+
+    evaluation.execute(runtime, model, training_params, eval_params, device)
 
 
 @_command("list")

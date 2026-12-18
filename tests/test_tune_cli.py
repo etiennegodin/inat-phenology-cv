@@ -114,7 +114,7 @@ def test_tune_retraining_reuses_best_trial_seed(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         cli,
-        "build_data_pipeline",
+        "build_train_data_pipeline",
         lambda _runtime, backbone, *_args, **_kwargs: (
             data_backbones.append(backbone) or object()
         ),
@@ -194,7 +194,7 @@ def test_tune_resume_config_load_failure_stops_before_data_loading(monkeypatch) 
     )
     monkeypatch.setattr(
         cli,
-        "build_data_pipeline",
+        "build_train_data_pipeline",
         lambda *_args, **_kwargs: data_loads.append(True),
     )
 

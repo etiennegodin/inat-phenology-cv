@@ -249,6 +249,11 @@ def test_versioned_exports_match_working_database_partitions(tmp_path: Path):
                 (501, 2, "train"),
                 (503, 3, "val"),
                 (504, 4, "test"),
+                (505, 5, "test_geo_1"),
+                (506, 6, "test_geo_2"),
+                (507, 7, "test_geo_3"),
+                (508, 8, "test_geo_4"),
+                (509, 9, "test_species"),
             ],
         )
 
@@ -267,7 +272,10 @@ def test_versioned_exports_match_working_database_partitions(tmp_path: Path):
     assert result["outputs"]["train"]["observations_without_photos"] == 0
     assert result["outputs"]["train"]["photo_count"] == 2
     assert result["outputs"]["test_species"]["row_count"] == 1
-    assert result["photo_observations"]["row_count"] == 5
+    assert result["outputs"]["test_species"]["photo_count"] == 1
+    assert result["outputs"]["test_species"]["grain"] == "photo_observation"
+    assert result["outputs"]["test_species"]["observations_without_photos"] == 0
+    assert result["photo_observations"]["row_count"] == 10
     with duckdb.connect() as con:
         train_rows = con.execute(
             """
@@ -310,20 +318,35 @@ def _create_export_snapshot(snapshot_dir: Path) -> None:
             path = snapshot_dir / f"{split}.parquet"
             con.execute("COPY split_data TO ? (FORMAT PARQUET)", [str(path)])
 
-        for split in ALL_SPLITS[3:]:
+        challenge_photo_rows = []
+        for idx, split in enumerate(ALL_SPLITS[3:], start=1):
+            gbif_id = 10 + idx
+            kept_photo_id = 400 + idx
+            missing_photo_id = 500 + idx
             con.execute(
                 """
                 CREATE OR REPLACE TABLE challenge_data (
                     gbifID BIGINT,
+                    photo_id BIGINT,
                     label INTEGER[],
                     split VARCHAR
                 )
                 """
             )
-            con.execute("INSERT INTO challenge_data VALUES (10, [1, 0], ?)", [split])
+            rows = [
+                (gbif_id, kept_photo_id, [1, 0], split),
+                (gbif_id, missing_photo_id, [1, 0], split),
+            ]
+            con.executemany("INSERT INTO challenge_data VALUES (?, ?, ?, ?)", rows)
             con.execute(
                 "COPY challenge_data TO ? (FORMAT PARQUET)",
                 [str(snapshot_dir / f"{split}.parquet")],
+            )
+            challenge_photo_rows.extend(
+                [
+                    (kept_photo_id, gbif_id, split),
+                    (missing_photo_id, gbif_id, split),
+                ]
             )
 
         con.execute(
@@ -335,16 +358,17 @@ def _create_export_snapshot(snapshot_dir: Path) -> None:
             )
             """
         )
+        all_photo_rows = [
+            (101, 1, "train"),
+            (102, 1, "train"),
+            (103, 2, "train"),
+            (201, 3, "val"),
+            (202, 4, "val"),
+            (301, 5, "test"),
+            *challenge_photo_rows,
+        ]
         con.executemany(
-            "INSERT INTO photo_observations VALUES (?, ?, ?)",
-            [
-                (101, 1, "train"),
-                (102, 1, "train"),
-                (103, 2, "train"),
-                (201, 3, "val"),
-                (202, 4, "val"),
-                (301, 5, "test"),
-            ],
+            "INSERT INTO photo_observations VALUES (?, ?, ?)", all_photo_rows
         )
         con.execute(
             "COPY photo_observations TO ? (FORMAT PARQUET)",
@@ -357,7 +381,7 @@ def _create_export_snapshot(snapshot_dir: Path) -> None:
         outputs[split] = {
             "file": parquet_path.name,
             "sha256": hashlib.sha256(parquet_path.read_bytes()).hexdigest(),
-            "row_count": len(split_rows[split]) if split in split_rows else 1,
+            "row_count": len(split_rows[split]) if split in split_rows else 2,
         }
     photo_path = snapshot_dir / "photo_observations.parquet"
     (snapshot_dir / "manifest.json").write_text(
@@ -369,7 +393,7 @@ def _create_export_snapshot(snapshot_dir: Path) -> None:
                 "photo_observations": {
                     "file": photo_path.name,
                     "sha256": hashlib.sha256(photo_path.read_bytes()).hexdigest(),
-                    "row_count": 6,
+                    "row_count": len(all_photo_rows),
                 },
             }
         )
@@ -382,20 +406,22 @@ def test_reconcile_export_filters_missing_photos_and_preserves_parent(
     parent = tmp_path / "parent"
     _create_export_snapshot(parent)
     parent_files = {path.name: path.read_bytes() for path in parent.iterdir()}
-    challenge_files = {
-        split: (parent / f"{split}.parquet").read_bytes() for split in ALL_SPLITS[3:]
-    }
 
-    photos_dir = tmp_path / "photos"
+    photos_dir = tmp_path / "photos_train"
     photos_dir.mkdir()
     for name in ("101.jpg", "103.jpeg", "201.jpg", "301.jpeg", "not-an-id.jpg"):
         (photos_dir / name).touch()
+
+    test_photos_dir = tmp_path / "photos_tests"
+    test_photos_dir.mkdir()
+    for photo_id in (401, 402, 403, 404, 405):
+        (test_photos_dir / f"{photo_id}.jpg").touch()
 
     result = reconcile_export_with_photos(
         parent,
         tmp_path / "exports",
         version="v1",
-        photos_dir=photos_dir,
+        photos_dir=[photos_dir, test_photos_dir],
     )
     snapshot = Path(result["snapshot_path"])
 
@@ -408,6 +434,10 @@ def test_reconcile_export_filters_missing_photos_and_preserves_parent(
             "SELECT gbifID, photo_id FROM read_parquet(?) ORDER BY gbifID, photo_id",
             [str(snapshot / "val.parquet")],
         ).fetchall()
+        species_rows = con.execute(
+            "SELECT gbifID, photo_id FROM read_parquet(?) ORDER BY gbifID, photo_id",
+            [str(snapshot / "test_species.parquet")],
+        ).fetchall()
         dropped_ids = con.execute(
             "SELECT photo_id FROM read_parquet(?) ORDER BY photo_id",
             [str(snapshot / "dropped_photo_ids.parquet")],
@@ -415,19 +445,24 @@ def test_reconcile_export_filters_missing_photos_and_preserves_parent(
 
     assert train_rows == [(1, 101), (2, 103)]
     assert val_rows == [(3, 201)]
-    assert dropped_ids == [(102,), (202,)]
+    assert species_rows == [(15, 405)]
+    assert dropped_ids == [(102,), (202,), (501,), (502,), (503,), (504,), (505,)]
     assert result["reconciliation"]["splits"]["train"] == {
         "rows_before": 3,
         "rows_kept": 2,
         "photos_dropped": 1,
         "observations_dropped": 0,
     }
+    assert result["reconciliation"]["splits"]["test_species"] == {
+        "rows_before": 2,
+        "rows_kept": 1,
+        "photos_dropped": 1,
+        "observations_dropped": 0,
+    }
     assert result["reconciliation"]["splits"]["val"]["observations_dropped"] == 1
-    assert result["photo_observations"]["row_count"] == 4
+    assert result["photo_observations"]["row_count"] == 9
+    assert len(result["reconciliation"]["photos_dir"]) == 2
     assert {path.name: path.read_bytes() for path in parent.iterdir()} == parent_files
-    assert {
-        split: (snapshot / f"{split}.parquet").read_bytes() for split in challenge_files
-    } == challenge_files
 
 
 def test_reconcile_export_refuses_to_empty_a_core_split(tmp_path: Path):
@@ -566,6 +601,30 @@ def test_split_sql_materializes_memberships_and_photo_links():
                     "image/jpeg",
                     "https://www.inaturalist.org/observations/4",
                 ),
+                (
+                    5,
+                    "https://photos.example/photos/505/medium.jpg",
+                    "image/jpeg",
+                    "https://www.inaturalist.org/observations/5",
+                ),
+                (
+                    6,
+                    "https://photos.example/photos/506/medium.jpg",
+                    "image/jpeg",
+                    "https://www.inaturalist.org/observations/6",
+                ),
+                (
+                    7,
+                    "https://photos.example/photos/507/medium.jpg",
+                    "image/jpeg",
+                    "https://www.inaturalist.org/observations/7",
+                ),
+                (
+                    8,
+                    "https://photos.example/photos/508/medium.jpg",
+                    "image/jpeg",
+                    "https://www.inaturalist.org/observations/8",
+                ),
             ],
         )
 
@@ -586,6 +645,11 @@ def test_split_sql_materializes_memberships_and_photo_links():
         (501, 1, "train"),
         (502, 1, "train"),
         (503, 2, "val"),
+        (504, 4, "test_geo_1"),
+        (505, 5, "test_geo_2"),
+        (506, 6, "test_geo_3"),
+        (507, 7, "test_geo_4"),
+        (508, 8, "test_species"),
     ]
 
 

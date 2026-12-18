@@ -4,41 +4,95 @@ import itertools
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from torch import nn, optim
 from torch.optim.lr_scheduler import CosineAnnealingLR, LinearLR, SequentialLR
 from torch.utils.data import DataLoader
 
-from ..config import Config
+from ..config import CHALLENGE_SPLITS, Config
 from ..core.backbone import BACKBONE_REGISTRY
 from ..utils import get_pos_ratios, get_pos_weights
 from .dataloader import (
-    build_pipeline_dataloaders,
+    build_single_dataloader,
+    build_train_pipeline_dataloaders,
     collate_fn,
     collate_fn_cached_packed,
 )
-from .dataset import build_cached_datasets, build_datasets
+from .dataset import build_cached_datasets, build_datasets, build_eval_dataset
 
 if TYPE_CHECKING:
+    import torch
+    from torchvision.transforms.v2 import Compose
+
     from ..config.params import OptimizerParams, SchedulerParams
+    from .dataset import PhenologyDataset
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass
 class DataPipeline:
-    datasets: tuple
-    train_loader: DataLoader
-    val_loader: DataLoader
-    test_loader: DataLoader
     criterion: nn.Module
     pos_ratios: list[float]
 
 
-def build_data_pipeline(
-    configs: Config, backbone_name: str, device, seed: int = 42
-) -> DataPipeline:
+@dataclass
+class TrainDataPipeline(DataPipeline):
+    datasets: tuple[PhenologyDataset, PhenologyDataset, PhenologyDataset]
+    train_loader: DataLoader
+    val_loader: DataLoader
+    test_loader: DataLoader
+
+
+@dataclass
+class EvalDataPipeline(DataPipeline):
+    dataset: PhenologyDataset
+    loader: DataLoader
+
+
+def build_eval_data_pipeline(
+    configs: Config,
+    set_name: str,
+    val_transforms: Compose,
+    device: torch.device | str,
+    seed: int = 42,
+) -> EvalDataPipeline:
+
+    image_dir = None
+    if set_name in CHALLENGE_SPLITS and configs.paths_params.test_image_dir is not None:
+        image_dir = configs.paths_params.test_image_dir
+
+    eval_dataset = build_eval_dataset(
+        configs, set_name, val_transforms, image_dir=image_dir
+    )
+    pos_weights = get_pos_weights(eval_dataset, configs.dataset_params, device)
+    criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weights, reduction="none")
+    pos_ratios = get_pos_ratios(eval_dataset)
+
+    eval_loader = build_single_dataloader(
+        dataset=eval_dataset,
+        shuffle=False,
+        generator=None,
+        seed=seed,
+        params=configs.dataloaders_params,
+        collate=collate_fn,
+    )
+
+    return EvalDataPipeline(
+        dataset=eval_dataset,
+        loader=eval_loader,
+        criterion=criterion,
+        pos_ratios=pos_ratios,
+    )
+
+
+def build_train_data_pipeline(
+    configs: Config,
+    backbone_name: str,
+    device: torch.device | str,
+    seed: int = 42,
+) -> TrainDataPipeline:
     """Builds datasets, dataloaders, criterion, and pos_ratios once."""
     # Transforms come directly from the backbone
     # registry without needing the full model
@@ -49,11 +103,11 @@ def build_data_pipeline(
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weights, reduction="none")
     pos_ratios = get_pos_ratios(datasets[1])
 
-    train_loader, val_loader, test_loader = build_pipeline_dataloaders(
+    train_loader, val_loader, test_loader = build_train_pipeline_dataloaders(
         datasets, configs.dataloaders_params, seed=seed, collate=collate_fn
     )
 
-    return DataPipeline(
+    return TrainDataPipeline(
         datasets=datasets,
         train_loader=train_loader,
         val_loader=val_loader,
@@ -63,12 +117,12 @@ def build_data_pipeline(
     )
 
 
-def build_cached_data_pipeline(
+def build_train_cached_data_pipeline(
     configs: Config,
     cache_dir: Path,
-    device,
+    device: torch.device | str,
     seed: int = 42,
-) -> DataPipeline:
+) -> TrainDataPipeline:
     """Builds datasets, dataloaders, criterion, and pos_ratios from
     pre-computed backbone embeddings."""
     datasets = build_cached_datasets(configs, cache_dir, seed=seed)
@@ -77,14 +131,14 @@ def build_cached_data_pipeline(
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weights, reduction="none")
     pos_ratios = get_pos_ratios(datasets[1])
 
-    train_loader, val_loader, test_loader = build_pipeline_dataloaders(
+    train_loader, val_loader, test_loader = build_train_pipeline_dataloaders(
         datasets,
         configs.dataloaders_params,
         seed=seed,
         collate=collate_fn_cached_packed,
     )
 
-    return DataPipeline(
+    return TrainDataPipeline(
         datasets=datasets,
         train_loader=train_loader,
         val_loader=val_loader,
@@ -94,7 +148,9 @@ def build_cached_data_pipeline(
     )
 
 
-def build_scheduler(optimizer: optim.Optimizer, params: SchedulerParams, eta_min=1e-7):
+def build_scheduler(
+    optimizer: optim.Optimizer, params: SchedulerParams, eta_min: float = 1e-7
+) -> SequentialLR:
     warmup = LinearLR(
         optimizer,
         start_factor=0.1,
@@ -131,7 +187,7 @@ def build_pipeline_optimizer(
             branch.head.parameters() for branch in model.branches
         )
 
-    backbone_groups = []
+    backbone_groups: list[dict[str, Any]] = []
     seen_param_ids: set[int] = set()
     trainable_blocks = (
         model.backbone.get_trainable_blocks()

@@ -56,6 +56,7 @@ class PhenologyPredictor:
     def _load_model(
         self,
     ):
+        # TODO load model from checkpoint dir instead of ml flow registry
         mlflow.set_tracking_uri(resolve_uri())
         if self.model_version is None:
             versions = MlflowClient().search_model_versions(

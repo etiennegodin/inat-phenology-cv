@@ -25,9 +25,9 @@ from .core.backbone import BACKBONE_REGISTRY
 from .core.device import get_device
 from .infra import resolve_uri, seed_everything
 from .train import (
-    build_pipeline_dataloaders,
     build_pipeline_optimizer,
     build_scheduler,
+    build_train_pipeline_dataloaders,
     evaluate,
     workflow,
 )
@@ -465,7 +465,7 @@ def run_cleanlab_cv(
                 shared_cache=shared_cache,
             )
 
-            train_loader, val_loader, _ = build_pipeline_dataloaders(
+            train_loader, val_loader, _ = build_train_pipeline_dataloaders(
                 (train_set, val_set, val_set), dataloader_params, seed=seed
             )
 

@@ -15,11 +15,11 @@ from ..config import (
 from ..core import resolve_start_unfreezed
 from ..infra.seed import seed_everything
 from ..train import run_training
-from ..train.factory import DataPipeline
+from ..train.factory import TrainDataPipeline
 
 
 def _subsample_train_loader(
-    data: DataPipeline, subsample_frac: float, seed: int
+    data: TrainDataPipeline, subsample_frac: float, seed: int
 ) -> DataLoader:
     """Return a DataLoader covering only a random fraction of the training set.
 
@@ -72,7 +72,7 @@ def _subsample_train_loader(
 
 def make_objective(
     configs: Config,
-    data: DataPipeline,
+    data: TrainDataPipeline,
     cfg,
     search_space: dict,
     subsample_frac: float = 1.0,

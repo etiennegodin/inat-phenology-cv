@@ -89,3 +89,10 @@ dialect = "duckdb"
 templater = "placeholder"
 rules = "layout"
 exclude_rules = "AM04, AL05, LT05"
+
+[tool.basedpyright]
+include = [
+  "src/**",
+  "scripts/**"
+]
+useLibraryCodeForTypes = false

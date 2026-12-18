@@ -14,6 +14,7 @@ paths:
   remote_root: ${paths.root}
   data_root: ${paths.root}/data
   image_dir: ${paths.root}/datasets/${dataset.name}/photos/train
+  test_image_dir: ${paths.root}/datasets/${dataset.name}/photos/tests
   db_path: ${paths.data_root}/train.parquet
   checkpoint_path: ${paths.data_root}/checkpoints
   eval_db_path: ${paths.data_root}/model_evaluations.duckdb
