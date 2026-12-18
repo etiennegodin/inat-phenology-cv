@@ -548,29 +548,18 @@ def export_split_parquets(
 
             output_metadata: dict[str, Any] = {}
             for split in ALL_SPLITS:
-                if split in CORE_SPLITS:
-                    query = f"""
-                        SELECT
-                            s.gbifID,
-                            p.photo_id,
-                            s.label,
-                            s.split
-                        FROM dataset.all_splits AS s
-                        JOIN dataset.photo_observations AS p
-                          ON p.gbifID = s.gbifID AND p.split = s.split
-                        WHERE s.split = '{split}'
-                    """
-                    grain = "photo_observation"
-                else:
-                    query = f"""
-                        SELECT
-                            gbifID,
-                            label,
-                            split
-                        FROM dataset.all_splits
-                        WHERE split = '{split}'
-                    """
-                    grain = "observation"
+                query = f"""
+                    SELECT
+                        s.gbifID,
+                        p.photo_id,
+                        s.label,
+                        s.split
+                    FROM dataset.all_splits AS s
+                    JOIN dataset.photo_observations AS p
+                        ON p.gbifID = s.gbifID AND p.split = s.split
+                    WHERE s.split = '{split}'
+                """
+                grain = "photo_observation"
 
                 parquet_path = temp_dir / f"{split}.parquet"
                 con.execute(
@@ -592,17 +581,14 @@ def export_split_parquets(
                     "SELECT count(*) FROM dataset.all_splits WHERE split = ?",
                     [split],
                 ).fetchone()[0]
-                photo_count = (
-                    con.execute(
-                        """
+                photo_count = con.execute(
+                    """
                         SELECT count(DISTINCT photo_id)
                         FROM read_parquet(?)
                         """,
-                        [str(parquet_path)],
-                    ).fetchone()[0]
-                    if split in CORE_SPLITS
-                    else 0
-                )
+                    [str(parquet_path)],
+                ).fetchone()[0]
+
                 output_metadata[split] = {
                     "file": parquet_path.name,
                     "sha256": _sha256(parquet_path),
@@ -624,7 +610,6 @@ def export_split_parquets(
                     gbifID,
                     split
                 FROM dataset.photo_observations
-                WHERE split IN ('train', 'val', 'test')
             """
             photo_path = temp_dir / "photo_observations.parquet"
             con.execute(
