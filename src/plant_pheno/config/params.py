@@ -366,9 +366,9 @@ class CacheParams:
 
 @dataclass
 class DatasetParams:
-    train_split: str = "train.parquet"
-    val_split: str = "val.parquet"
-    test_split: str = "test.parquet"
+    train_split: str = "train"
+    val_split: str = "val"
+    test_split: str = "test"
     idx_col: str = "observation_id"
     photo_idx_col: str = "photo_id"
     label_col: str = "label"

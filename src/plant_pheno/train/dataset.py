@@ -177,8 +177,7 @@ def _prepare_build_dataset(
     if image_dir is None:
         image_dir = path_params.image_dir
 
-    # TODO cleanup the set name vs actual file
-    df = read_parquet(f"{path_params.data_root}/{set_name}")
+    df = read_parquet(f"{path_params.data_root}/{set_name}.parquet")
     df = df_img_to_path(
         df,
         img_dir=image_dir,
@@ -318,10 +317,7 @@ def build_eval_dataset(
     val_transform: Compose,
     image_dir: str | None,
 ) -> PhenologyDataset:
-
-    set_file = set_name if set_name.endswith(".parquet") else f"{set_name}.parquet"
-
-    eval_df, eval_cache = _prepare_build_dataset(configs, set_file, image_dir)
+    eval_df, eval_cache = _prepare_build_dataset(configs, set_name, image_dir)
 
     return PhenologyDataset.from_profile(
         eval_cache, eval_df, val_transform, configs.dataset_params

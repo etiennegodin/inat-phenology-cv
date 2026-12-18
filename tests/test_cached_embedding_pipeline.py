@@ -460,9 +460,9 @@ def test_cache_command_writes_intermediate_token_payload(tmp_path, monkeypatch):
 
 def test_cached_splits_load_embeddings_once_and_share_storage(tmp_path, monkeypatch):
     split_ids = {
-        "train.parquet": [0, 1, 2, 3, 4],
-        "val.parquet": [5, 6, 7],
-        "test.parquet": [8, 9],
+        "train": [0, 1, 2, 3, 4],
+        "val": [5, 6, 7],
+        "test": [8, 9],
     }
     dataset_params = DatasetParams(
         idx_col="observation_id",
@@ -580,13 +580,13 @@ def test_full_dataset_multi_view_uses_train_transform_for_train_and_val_for_eval
         cache=CacheParams(cache_views=2),
     )
     splits = {
-        "train.parquet": pd.DataFrame(
+        "train": pd.DataFrame(
             {"observation_id": [1], "label": [[1, 0, 0]], "path": [["a.jpg"]]}
         ),
-        "val.parquet": pd.DataFrame(
+        "val": pd.DataFrame(
             {"observation_id": [2], "label": [[0, 1, 0]], "path": [["b.jpg"]]}
         ),
-        "test.parquet": pd.DataFrame(
+        "test": pd.DataFrame(
             {"observation_id": [3], "label": [[0, 0, 1]], "path": [["c.jpg"]]}
         ),
     }

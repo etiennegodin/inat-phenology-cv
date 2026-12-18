@@ -142,6 +142,11 @@ def compute_preprocessing_signature(transforms: tuple[Any, Any] | None) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
+def _split_filename(split_name: str) -> str:
+    """Normalize a split name or filename to its `.parquet` filename."""
+    return split_name if split_name.endswith(".parquet") else f"{split_name}.parquet"
+
+
 def compute_dataset_manifest_hash(configs: Config, seed: int) -> str:
     """Hash split files, independent of test-only subsampling and its seed."""
     del (
@@ -157,8 +162,9 @@ def compute_dataset_manifest_hash(configs: Config, seed: int) -> str:
         split_name = getattr(dataset_params, split_attr, None)
         if not split_name:
             continue
-        split_path = data_root / split_name
-        h.update(f"{split_attr}={split_name}:".encode())
+        split_file = _split_filename(split_name)
+        split_path = data_root / split_file
+        h.update(f"{split_attr}={split_file}:".encode())
         if split_path.is_file():
             with split_path.open("rb") as f:
                 while chunk := f.read(1024 * 1024):
@@ -179,20 +185,21 @@ def collect_dataset_split_metadata(configs: Config) -> dict[str, dict[str, Any]]
         split_name = getattr(dataset_params, split_attr, None)
         if not split_name:
             continue
-        split_path = data_root / split_name
+        split_file = _split_filename(split_name)
+        split_path = data_root / split_file
         if split_path.is_file():
             h = hashlib.sha256()
             with split_path.open("rb") as f:
                 while chunk := f.read(1024 * 1024):
                     h.update(chunk)
             splits[split_attr] = {
-                "path": str(split_name),
+                "path": split_file,
                 "sha256": h.hexdigest()[:16],
                 "size_bytes": split_path.stat().st_size,
             }
         else:
             splits[split_attr] = {
-                "path": str(split_name),
+                "path": split_file,
                 "sha256": "missing",
                 "size_bytes": None,
             }

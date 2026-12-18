@@ -23,9 +23,9 @@ defaults:
 # Shared dataset schema (not machine-specific)
 dataset:
   name: null
-  train_split : train.parquet
-  val_split : val.parquet
-  test_split : test.parquet
+  train_split: train
+  val_split: val
+  test_split: test
   idx_col: gbifID
   photo_idx_col: photo_id
   label_col: label
