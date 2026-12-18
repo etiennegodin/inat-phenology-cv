@@ -15,6 +15,21 @@ if TYPE_CHECKING:
     from mlflow.entities import Experiment
 
 
+def resolve_run_id_from_registered_model(
+    model_name: str | None, model_version: int | None
+) -> str | None:
+    """Look up run_id for a registered model.
+
+    Returns ``(None, None)`` if the run has no registered model version or if
+    MLflow cannot be reached.
+    """
+    client = MlflowClient(resolve_uri())
+    if model_name is not None and model_version is not None:
+        # Get registered model run_id
+        return client.get_model_version(model_name, str(model_version)).run_id
+    return None
+
+
 def resolve_model_info_for_run(run_id: str) -> tuple[str | None, int | None]:
     """Look up registered model name and version for an MLflow run_id.
 

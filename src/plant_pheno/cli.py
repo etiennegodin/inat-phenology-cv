@@ -42,6 +42,7 @@ from .infra import (
     resolve_mlflow_experiment,
     resolve_model_info_for_run,
     resolve_resume_run,
+    resolve_run_id_from_registered_model,
     resolve_uri,
     seed_everything,
 )
@@ -358,10 +359,11 @@ def val_cmd(cfg: DictConfig):
         model_name, model_version = eval_params.model_name, eval_params.model_version
 
         # Get registered model run_id
-        mv = client.get_model_version(model_name, str(model_version))
-        run_id = mv.run_id
+        run_id = resolve_run_id_from_registered_model(
+            mlflow_uri=mlflow_uri, model_name=model_name, model_version=model_version
+        )
 
-        if not run_id:
+        if run_id is None:
             raise UserWarning(
                 f"Unexpected error, model {model_name}_{model_version} doesn't"
                 " have a run_id"
