@@ -48,6 +48,7 @@ def execute(
             eval_db_path=eval_db_path,
             model_name=eval_params.model_name,
             model_version=eval_params.model_version,
+            run_id=eval_params.run_id,
             split=eval_params.split,
             dataset_path=f"{configs.paths_params.data_root}/{eval_params.split}.parquet",
             dataset_table=eval_params.split,

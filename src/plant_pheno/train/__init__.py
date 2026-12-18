@@ -1,3 +1,4 @@
+from .checkpoint import Checkpoint
 from .dataloader import (
     build_single_dataloader,
     build_train_pipeline_dataloaders,
@@ -21,6 +22,7 @@ from .runner import run_training
 from .workflow import evaluate, execute
 
 __all__ = [
+    "Checkpoint",
     "build_train_pipeline_dataloaders",
     "collate_fn_cached",
     "build_datasets",

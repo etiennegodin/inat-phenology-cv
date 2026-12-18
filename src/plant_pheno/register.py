@@ -33,7 +33,7 @@ signature = ModelSignature(inputs=input_schema)
 
 def register_model(
     run_id: str,
-    checkpoint_path: str,
+    checkpoint_path: str | Path,
     model_name: str = "my_cool_model",
     model_params: ModelParams | dict | None = None,
     device_type: str = "cuda",

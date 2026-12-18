@@ -57,6 +57,7 @@ class CleanlabParams:
 @dataclass
 class EvalParams:
     split: str = "val"
+    run_id: str | None = None
     model_name: str = "cv_pheno_bioclip"
     model_version: int = 1
     device: str = "cuda"

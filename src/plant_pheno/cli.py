@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -10,7 +11,7 @@ import hydra
 import mlflow
 import optuna
 from dotenv import load_dotenv
-from mlflow import MlflowException
+from mlflow import MlflowClient, MlflowException
 from omegaconf import DictConfig, OmegaConf
 from sqlalchemy.engine import make_url
 from torch import cuda
@@ -44,6 +45,7 @@ from .infra import (
 )
 from .status import status
 from .train import (
+    Checkpoint,
     build_train_cached_data_pipeline,
     build_train_data_pipeline,
 )
@@ -322,24 +324,75 @@ def inference_cmd(cfg: DictConfig):
 @_command("eval")
 def val_cmd(cfg: DictConfig):
     runtime = cfg_to_runtime(cfg)
-    print("Connecting to mlflow")
     device = set_device(cfg.eval.device)
-    mlflow.set_tracking_uri(resolve_uri())
-    model_uri = f"models:/{cfg.eval.model_name}/{cfg.eval.model_version}"
-
-    try:
-        python_model: PhenologyModel = mlflow.pytorch.load_model(
-            model_uri, map_location=device
-        )
-        python_model.to(device)
-    except MlflowException:
-        model = mlflow.pyfunc.load_model(model_uri)
-        python_model: PhenologyModel = model._model_impl.python_model.model
 
     training_params = training_params_from_cfg(cfg, best_objective=1e-5)
     eval_params = eval_params_from_cfg(cfg)
 
-    evaluation.execute(runtime, python_model, training_params, eval_params, device)
+    # Load model from provided run_id if provided
+    if eval_params.run_id is not None:
+        model = Checkpoint.from_file(
+            checkpoint_path=runtime.paths_params.checkpoint_path,
+            run_id=eval_params.run_id,
+            device=device,
+        ).model
+        print(
+            f"Loaded model from {runtime.paths_params.checkpoint_path}/"
+            f"{eval_params.run_id}.pth"
+        )
+
+    # Fallback to mlflow
+    else:
+        print("Connecting to mlflow")
+        mlflow_uri = resolve_uri()
+        client = MlflowClient(mlflow_uri)
+
+        model_name, model_version = eval_params.model_name, eval_params.model_version
+
+        # Get registered model run_id
+        mv = client.get_model_version(model_name, str(model_version))
+        run_id = mv.run_id
+
+        if not run_id:
+            raise UserWarning(
+                f"Unexpected error, model {model_name}_{model_version} doesn't"
+                " have a run_id"
+            )
+
+        # Store run_id to eval_params if found
+        eval_params = replace(eval_params, run_id=run_id)
+        target_path = Path(f"{runtime.paths_params.checkpoint_path}/{run_id}.pth")
+
+        # Load from checkpoint dir if exists
+        if target_path.exists() and target_path.is_file():
+            model = Checkpoint.from_file(
+                checkpoint_path=runtime.paths_params.checkpoint_path,
+                run_id=run_id,
+                device=device,
+            ).model
+            print(
+                f"Loaded model from {runtime.paths_params.checkpoint_path}/"
+                f"{eval_params.run_id}.pth"
+            )
+
+        # Last fallback to mlflow registry
+        else:
+            print(f"Failed to find run {run_id}. Fallback")
+            mlflow.set_tracking_uri(mlflow_uri)
+            model_uri = f"models:/{cfg.eval.model_name}/{cfg.eval.model_version}"
+            try:
+                model: PhenologyModel = mlflow.pytorch.load_model(
+                    model_uri, map_location=device
+                )
+                model.to(device)
+
+            except MlflowException:
+                pyfunc_model = mlflow.pyfunc.load_model(model_uri)
+                model: PhenologyModel = pyfunc_model._model_impl.python_model.model
+
+            print(f"Loaded model {model_uri} from mlflow registry")
+
+    evaluation.execute(runtime, model, training_params, eval_params, device)
 
 
 @_command("list")

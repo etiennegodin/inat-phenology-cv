@@ -16,6 +16,8 @@ from ..infra import get_mlflow_run_id
 from .metrics import EpochMetrics, log_best_artifacts
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from torch.optim import Optimizer
 
     from ..core.model import PhenologyModel
@@ -76,7 +78,7 @@ class Checkpoint:
     @classmethod
     def from_file(
         cls,
-        checkpoint_path: str,
+        checkpoint_path: str | Path,
         run_id: str | None = None,
         model: PhenologyModel | None = None,
         model_params: ModelParams | dict | None = None,
