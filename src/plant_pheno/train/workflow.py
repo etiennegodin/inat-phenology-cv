@@ -234,9 +234,9 @@ def run_eval_forward(
     classes_loss_t = torch.zeros(len(CLASS_ORDER), device=device, dtype=torch.float32)
 
     all_labels = []
-    all_preds_raw = []
+    all_logits = []
     all_obs_ids = []
-    num_photos = []
+    num_photos: list[int] = []
     data_time = 0.0
     compute_time = 0.0
 
@@ -288,9 +288,8 @@ def run_eval_forward(
             total_loss_t += loss.detach().float()
             classes_loss_t += class_loss.detach().float()
 
-            preds_raw = torch.sigmoid(predictions)
             all_labels.append(labels.float())
-            all_preds_raw.append(preds_raw.detach().float().cpu())
+            all_logits.append(predictions.detach().float().cpu())
 
             batch_entropy = compute_batch_attention_entropy(class_weights, image_counts)
             _append_entropy_buffers(entropy_buffers, batch_entropy)
@@ -298,20 +297,25 @@ def run_eval_forward(
             t0 = time.perf_counter()
             compute_time += t0 - t1
 
+    if device.type == "cuda":
+        t_sync = time.perf_counter()
+        torch.cuda.synchronize()
+        compute_time += time.perf_counter() - t_sync
+
     val_loss = float((total_loss_t / n_batches).item())
     classes_loss_vals = (classes_loss_t / n_batches).cpu().tolist()
 
     all_labels_np = torch.cat(all_labels).numpy()
-    all_preds_raw = torch.cat(all_preds_raw)
-    all_preds_raw_np = all_preds_raw.numpy()
-    probs = torch.sigmoid(all_preds_raw).numpy()
+    all_logits_t = torch.cat(all_logits)
+    logits_np = all_logits_t.numpy()
+    probs_np = torch.sigmoid(all_logits_t).numpy()
 
     return EvalForwardOutput(
         obs_ids=all_obs_ids,
-        num_photos=np.ndarray(num_photos),
+        num_photos=np.asarray(num_photos, dtype=np.int64),
         labels=all_labels_np,
-        logits=all_preds_raw_np,
-        probs=probs,
+        logits=logits_np,
+        probs=probs_np,
         val_loss=val_loss,
         classes_loss_vals=classes_loss_vals,
         entropy_buffers=entropy_buffers,
@@ -329,19 +333,14 @@ def evaluate(
     use_cached: bool = False,
 ) -> tuple[EpochMetrics, StepProfiling, MetricsProfiling]:
     """Evaluate the model on validation set with rich multi-label metrics."""
-
     eval_output = run_eval_forward(
         model=model,
         dataloader=dataloader,
         criterion=criterion,
         device=device,
         epoch=epoch,
+        use_cached=use_cached,
     )
-
-    if device.type == "cuda":
-        t_sync = time.perf_counter()
-        torch.cuda.synchronize()
-        eval_output.step_profiling.compute_time += time.perf_counter() - t_sync
 
     if mlflow.active_run():
         val_metrics = {"val/loss": eval_output.val_loss}
@@ -352,7 +351,7 @@ def evaluate(
     t1 = time.perf_counter()
 
     eval_metrics = compute_metrics(
-        all_preds_raw=eval_output.logits,
+        all_preds_raw=eval_output.probs,
         all_labels=eval_output.labels,
         pos_ratios=pos_ratios,
         val_loss=eval_output.val_loss,
@@ -363,7 +362,7 @@ def evaluate(
 
     log_epoch_metrics(
         metrics=eval_metrics,
-        all_preds_raw=eval_output.logits,
+        all_preds_raw=eval_output.probs,
         all_labels=eval_output.labels,
         epoch=epoch,
     )
