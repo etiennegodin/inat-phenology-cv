@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from .constants import (
+    ALL_SPLITS,
     ANGIOSPERMAE_ID,
+    CHALLENGE_SPLITS,
     CLASS_ORDER,
+    CORE_SPLITS,
     DTYPE_MAP,
     LABEL_MAPPING,
     OBSERVATIONS_FIELDS,
@@ -52,6 +55,9 @@ __all__ = [
     "LABEL_MAPPING",
     "OBSERVATIONS_FIELDS",
     "Config",
+    "CHALLENGE_SPLITS",
+    "CORE_SPLITS",
+    "ALL_SPLITS",
     "AppConfig",
     "CONFIG_DIR",
     "DataLoadersParams",

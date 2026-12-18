@@ -16,15 +16,8 @@ import duckdb
 import numpy as np
 from sklearn.model_selection import StratifiedGroupKFold
 
-CORE_SPLITS = ("train", "val", "test")
-CHALLENGE_SPLITS = (
-    "test_geo_1",
-    "test_geo_2",
-    "test_geo_3",
-    "test_geo_4",
-    "test_species",
-)
-ALL_SPLITS = CORE_SPLITS + CHALLENGE_SPLITS
+from ..config import ALL_SPLITS, CHALLENGE_SPLITS, CORE_SPLITS
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 

@@ -18,3 +18,15 @@ DTYPE_MAP: dict[str, torch.dtype] = {
     "bfloat16": torch.bfloat16,
     "float16": torch.float16,
 }
+
+
+CORE_SPLITS = ("train", "val", "test")
+
+CHALLENGE_SPLITS = (
+    "test_geo_1",
+    "test_geo_2",
+    "test_geo_3",
+    "test_geo_4",
+    "test_species",
+)
+ALL_SPLITS = CORE_SPLITS + CHALLENGE_SPLITS

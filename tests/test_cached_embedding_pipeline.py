@@ -891,10 +891,10 @@ def test_cached_data_pipeline_disables_workers_without_mutating_config(
         return "train", "val", "test"
 
     monkeypatch.setattr(
-        factory_module, "build_pipeline_dataloaders", capture_loader_params
+        factory_module, "build_train_pipeline_dataloaders", capture_loader_params
     )
 
-    factory_module.build_cached_data_pipeline(configs, tmp_path, device="cpu")
+    factory_module.build_train_cached_data_pipeline(configs, tmp_path, device="cpu")
 
     assert seen["params"].num_workers == 0
     assert seen["params"].persistent_workers is False

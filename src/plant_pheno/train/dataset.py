@@ -154,7 +154,10 @@ class CacheDatasetdPhenologyDataset(PhenologyDataset):
 
 
 def _prepare_build_dataset(
-    configs: Config, set_name: str, cache_images: bool = True
+    configs: Config,
+    set_name: str,
+    image_dir: str | None = None,
+    cache_images: bool = True,
 ) -> tuple[pd.DataFrame, CacheDataset]:
     """Reusable function to prepare dataframe and cache dataset
     for further datasets creation"""
@@ -162,10 +165,14 @@ def _prepare_build_dataset(
     path_params = configs.paths_params
     dataset_params = configs.dataset_params
 
+    if image_dir is None:
+        image_dir = path_params.image_dir
+
+    # TODO cleanup the set name vs actual file
     df = read_parquet(f"{path_params.data_root}/{set_name}")
     df = df_img_to_path(
         df,
-        img_dir=path_params.image_dir,
+        img_dir=image_dir,
         id_column=dataset_params.idx_col,
         photo_id_column=dataset_params.photo_idx_col,
     )
@@ -294,6 +301,22 @@ def build_full_dataset(
             )
         )
     return view_datasets
+
+
+def build_eval_dataset(
+    configs: Config,
+    set_name: str,
+    val_transform: Compose,
+    image_dir: str | None,
+) -> PhenologyDataset:
+
+    set_file = set_name if set_name.endswith(".parquet") else f"{set_name}.parquet"
+
+    eval_df, eval_cache = _prepare_build_dataset(configs, set_file, image_dir)
+
+    return PhenologyDataset.from_profile(
+        eval_cache, eval_df, val_transform, configs.dataset_params
+    )
 
 
 def build_datasets(

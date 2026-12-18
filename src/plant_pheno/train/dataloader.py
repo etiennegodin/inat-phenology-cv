@@ -42,14 +42,21 @@ def collate_fn_cached(batch: list[tuple[torch.Tensor, torch.Tensor, int]]):
     return embeddings, torch.stack(labels), obs_ids
 
 
+def _set_generator(seed):
+    return torch.Generator().manual_seed(seed)
+
+
 def build_single_dataloader(
     params: DataLoadersParams,
     dataset: PhenologyDataset | CachedEmbeddingDataset,
-    generator: torch.Generator,
+    generator: torch.Generator | None,
     shuffle: bool,
     seed: int | None,
     collate: Callable = collate_fn,
 ):
+
+    if generator is None and seed is not None:
+        generator = _set_generator(seed)
 
     if params.use_max_images:
         sampler = MaxImagesBatchSampler(
@@ -81,7 +88,7 @@ def build_single_dataloader(
     )
 
 
-def build_pipeline_dataloaders(
+def build_train_pipeline_dataloaders(
     datasets: tuple[
         PhenologyDataset | CachedEmbeddingDataset,
         PhenologyDataset | CachedEmbeddingDataset,
@@ -92,7 +99,7 @@ def build_pipeline_dataloaders(
     collate: Callable = collate_fn,
 ) -> tuple[DataLoader, DataLoader, DataLoader]:
 
-    generator = torch.Generator().manual_seed(seed)
+    generator = _set_generator(seed)
     loaders = []
 
     for i, set in enumerate(datasets):

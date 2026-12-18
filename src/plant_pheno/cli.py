@@ -15,7 +15,7 @@ from omegaconf import DictConfig, OmegaConf
 from sqlalchemy.engine import make_url
 from torch import cuda
 
-from . import cache, train
+from . import cache, evaluation, train
 from .config import (
     CONFIG_DIR,
     OPTUNA_PRUNERS,
@@ -33,7 +33,6 @@ from .config import (
 )
 from .config.choices import format_available_choices, validate_config_choices
 from .core.device import get_device, set_device
-from .data import log_model_evaluation
 from .inference import InatInferencePipeline
 from .infra import (
     init_logger,
@@ -45,8 +44,8 @@ from .infra import (
 )
 from .status import status
 from .train import (
-    build_cached_data_pipeline,
-    build_data_pipeline,
+    build_train_cached_data_pipeline,
+    build_train_data_pipeline,
 )
 from .tune import load_tune_resume_config, make_objective, resolve_study_name
 from .utils import _instantiate
@@ -144,9 +143,13 @@ def train_cmd(cfg: DictConfig):
 
     if runtime.dataset_params.cache.enable:
         cache_dir = cache.ensure_cached_embeddings(runtime, model_params, cfg.seed)
-        data = build_cached_data_pipeline(runtime, cache_dir, device, seed=cfg.seed)
+        data = build_train_cached_data_pipeline(
+            runtime, cache_dir, device, seed=cfg.seed
+        )
     else:
-        data = build_data_pipeline(runtime, cfg.model.backbone, device, seed=cfg.seed)
+        data = build_train_data_pipeline(
+            runtime, cfg.model.backbone, device, seed=cfg.seed
+        )
 
     resolve_mlflow_experiment(cfg)
 
@@ -203,9 +206,13 @@ def tune_cmd(cfg: DictConfig):
         cache_dir = cache.ensure_cached_embeddings(
             runtime, default_model_params, cfg.seed
         )
-        data = build_cached_data_pipeline(runtime, cache_dir, device, seed=cfg.seed)
+        data = build_train_cached_data_pipeline(
+            runtime, cache_dir, device, seed=cfg.seed
+        )
     else:
-        data = build_data_pipeline(runtime, cfg.model.backbone, device, seed=cfg.seed)
+        data = build_train_data_pipeline(
+            runtime, cfg.model.backbone, device, seed=cfg.seed
+        )
 
     with mlflow.start_run(run_id=run_id) as parent_run:
         parent_run_id = parent_run.info.run_id
@@ -318,7 +325,6 @@ def val_cmd(cfg: DictConfig):
     print("Connecting to mlflow")
     device = set_device(cfg.eval.device)
     mlflow.set_tracking_uri(resolve_uri())
-    device = set_device(cfg.eval.device)
     model_uri = f"models:/{cfg.eval.model_name}/{cfg.eval.model_version}"
 
     try:
@@ -330,52 +336,10 @@ def val_cmd(cfg: DictConfig):
         model = mlflow.pyfunc.load_model(model_uri)
         python_model: PhenologyModel = model._model_impl.python_model.model
 
-    backbone_name = python_model.params.backbone
-
     training_params = training_params_from_cfg(cfg, best_objective=1e-5)
     eval_params = eval_params_from_cfg(cfg)
 
-    data = build_data_pipeline(runtime, backbone_name, device, seed=cfg.seed)
-
-    if eval_params.split == "val":
-        split = data.val_loader
-    elif eval_params.split == "test":
-        split = data.test_loader
-    else:
-        raise UserWarning(
-            f"{eval_params.split} not valid. Please choose betwen 'val' or 'test' "
-        )
-
-    eval_metrics, _, _ = train.evaluate(
-        model=python_model,
-        dataloader=split,
-        criterion=data.criterion,
-        device=device,
-        epoch=0,
-        pos_ratios=training_params.pos_ratios,
-        use_cached=False,
-    )
-    from pprint import pprint
-
-    pprint(eval_metrics)
-
-    if not eval_params.no_db:
-        eval_db_path = eval_params.eval_db_path or cfg.paths_params.eval_db_path
-        eval_id = log_model_evaluation(
-            eval_db_path=eval_db_path,
-            model_name=eval_params.model_name,
-            model_version=eval_params.model_version,
-            split=eval_params.split,
-            dataset_path=runtime.paths_params.db_path,
-            dataset_table=runtime.dataset_params.val_split,
-            seed=cfg.seed,
-            is_test_mode=cfg.test,
-            metrics=eval_metrics,
-        )
-        print(
-            f"\n[DB] Model evaluation results committed to "
-            f"'{eval_db_path}' (eval_id: {eval_id})"
-        )
+    evaluation.execute(runtime, python_model, training_params, eval_params, device)
 
 
 @_command("list")
