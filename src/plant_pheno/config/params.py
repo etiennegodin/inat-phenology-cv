@@ -63,6 +63,8 @@ class EvalParams:
     device: str = "cuda"
     eval_db_path: str | None = None
     no_db: bool = False
+    save_predictions: bool = True
+    predictions_dir: str | None = None
 
     def to_dict(self):
         return asdict(self)

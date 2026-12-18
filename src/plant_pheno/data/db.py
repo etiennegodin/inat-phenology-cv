@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import duckdb
+import numpy as np
 import pandas as pd
+
+from ..config import CLASS_ORDER
 
 if TYPE_CHECKING:
     from ..train.metrics import EpochMetrics
@@ -26,6 +30,7 @@ CREATE TABLE IF NOT EXISTS model_evaluations (
     dataset_table VARCHAR,
     seed INTEGER,
     is_test_mode BOOLEAN,
+    predictions_path VARCHAR,
     roc_auc_macro DOUBLE,
     pr_auc_macro DOUBLE,
     pr_norm_excess_macro DOUBLE,
@@ -76,6 +81,77 @@ def read_parquet(file_path):
         raise ValueError(f"Error reading Parquet file: {e}")
 
 
+def save_eval_predictions(
+    output_path: str | Path,
+    eval_id: str,
+    obs_ids: list[int] | np.ndarray,
+    num_photos: list[int] | np.ndarray,
+    labels: np.ndarray,
+    logits: np.ndarray,
+    probs: np.ndarray,
+    idx_col: str = "gbifID",
+    class_order: tuple[str, ...] | list[str] = CLASS_ORDER,
+) -> Path:
+    """Atomically write flat per-observation evaluation predictions to Parquet.
+
+    Args:
+        output_path: Destination `.parquet` path.
+        eval_id: Unique evaluation UUID linking rows to `model_evaluations`.
+        obs_ids: Per-observation identifiers aligned with `labels`/`logits`/`probs`.
+        num_photos: Number of photos (bag size) per observation.
+        labels: Ground-truth multi-label matrix of shape `(N, C)`.
+        logits: Raw model logits of shape `(N, C)`.
+        probs: Sigmoid probabilities of shape `(N, C)`.
+        idx_col: Column name for observation identifiers (default: `gbifID`).
+        class_order: Ordered class names matching axis 1 of the arrays.
+
+    Returns:
+        Resolved `Path` to the written Parquet file.
+    """
+    out_path = Path(output_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    labels_arr = np.asarray(labels, dtype=np.float32)
+    logits_arr = np.asarray(logits, dtype=np.float32)
+    probs_arr = np.asarray(probs, dtype=np.float32)
+    num_photos_arr = np.asarray(num_photos, dtype=np.int64)
+    n_obs = len(obs_ids)
+
+    if not (
+        len(num_photos_arr) == n_obs
+        and labels_arr.shape[0] == n_obs
+        and logits_arr.shape[0] == n_obs
+        and probs_arr.shape[0] == n_obs
+    ):
+        raise ValueError(
+            "Mismatched prediction lengths: "
+            f"obs_ids={n_obs}, num_photos={len(num_photos_arr)}, "
+            f"labels={labels_arr.shape}, logits={logits_arr.shape}, "
+            f"probs={probs_arr.shape}"
+        )
+
+    data: dict[str, Any] = {
+        "eval_id": [str(eval_id)] * n_obs,
+        idx_col: obs_ids,
+        "num_photos": num_photos_arr,
+    }
+    for col_idx, class_name in enumerate(class_order):
+        data[f"y_true_{class_name}"] = labels_arr[:, col_idx]
+        data[f"y_logit_{class_name}"] = logits_arr[:, col_idx]
+        data[f"y_prob_{class_name}"] = probs_arr[:, col_idx]
+
+    df = pd.DataFrame(data)
+    tmp_path = out_path.with_name(f"{out_path.name}.tmp")
+    try:
+        df.to_parquet(tmp_path, index=False, compression="zstd")
+        os.replace(tmp_path, out_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+    return out_path
+
+
 def log_model_evaluation(
     eval_db_path: str | Path,
     model_name: str | None,
@@ -87,6 +163,8 @@ def log_model_evaluation(
     seed: int,
     is_test_mode: bool,
     metrics: EpochMetrics | dict[str, Any],
+    eval_id: str | None = None,
+    predictions_path: str | Path | None = None,
 ) -> str:
     """Commit evaluation results for a model version and dataset version into DuckDB.
 
@@ -100,7 +178,7 @@ def log_model_evaluation(
     if eval_db_path.parent:
         eval_db_path.parent.mkdir(parents=True, exist_ok=True)
 
-    eval_id = str(uuid.uuid4())
+    eval_id = eval_id or str(uuid.uuid4())
     now = datetime.now(timezone.utc)
     dataset_path_str = str(dataset_path)
     dataset_file_str = Path(dataset_path).name
@@ -159,6 +237,9 @@ def log_model_evaluation(
         "dataset_table": str(dataset_table),
         "seed": int(seed),
         "is_test_mode": bool(is_test_mode),
+        "predictions_path": (
+            str(predictions_path) if predictions_path is not None else None
+        ),
         "roc_auc_macro": roc_auc_macro,
         "pr_auc_macro": pr_auc_macro,
         "pr_norm_excess_macro": pr_norm_excess_macro,
@@ -174,7 +255,7 @@ def log_model_evaluation(
 
     # Dynamically extract per-class scalar entries
     #  (e.g. pr_auc_Flowering, pr_norm_excess_Flowering)
-    dynamic_column_types: dict[str, str] = {}
+    dynamic_column_types: dict[str, str] = {"predictions_path": "VARCHAR"}
     for metric_name, class_dict in per_class_data.items():
         if not isinstance(class_dict, dict):
             continue
