@@ -18,11 +18,14 @@ from .factory import (
     build_train_data_pipeline,
 )
 from .metrics import log_experiment_metadata
+from .output import EvalForwardOutput
 from .runner import run_training
-from .workflow import evaluate, execute
+from .workflow import evaluate, execute, run_eval_forward
 
 __all__ = [
     "Checkpoint",
+    "run_eval_forward",
+    "EvalForwardOutput",
     "build_train_pipeline_dataloaders",
     "collate_fn_cached",
     "build_datasets",

@@ -23,6 +23,7 @@ from .metrics import (
     log_best_artifacts,
     log_epoch_metrics,
 )
+from .output import EvalForwardOutput
 from .profiling import EpochProfiling, MetricsProfiling, StepProfiling
 
 if TYPE_CHECKING:
@@ -217,30 +218,32 @@ def train_one_epoch(
     return train_loss, StepProfiling(data_time, compute_time)
 
 
-def evaluate(
+def run_eval_forward(
     model: PhenologyModel,
     dataloader: DataLoader,
     criterion: nn.Module,
     device: device,
     epoch: int,
-    pos_ratios: list[float],
     use_cached: bool = False,
-) -> tuple[EpochMetrics, StepProfiling, MetricsProfiling]:
-    """Evaluate the model on validation set with rich multi-label metrics."""
-    data_time = 0.0
-    compute_time = 0.0
+) -> EvalForwardOutput:
 
+    entropy_buffers: dict[str, dict[str, list[np.ndarray]]] = {
+        c: {"img_count": [], "entropy": []} for c in CLASS_ORDER
+    }
     total_loss_t = torch.zeros((), device=device, dtype=torch.float32)
     classes_loss_t = torch.zeros(len(CLASS_ORDER), device=device, dtype=torch.float32)
 
     all_labels = []
     all_preds_raw = []
     all_obs_ids = []
-    entropy_buffers: dict[str, dict[str, list[np.ndarray]]] = {
-        c: {"img_count": [], "entropy": []} for c in CLASS_ORDER
-    }
+    num_photos = []
+    data_time = 0.0
+    compute_time = 0.0
 
-    model.eval()
+    non_blocking = device.type == "cuda"
+    n_batches = len(dataloader)
+    forward_fn = model.forward_from_embeddings if use_cached else model
+    t0 = time.perf_counter()
 
     pbar = tqdm(
         dataloader,
@@ -249,10 +252,8 @@ def evaluate(
         dynamic_ncols=True,
     )
 
-    non_blocking = device.type == "cuda"
-    n_batches = len(dataloader)
-    forward_fn = model.forward_from_embeddings if use_cached else model
-    t0 = time.perf_counter()
+    model.eval()
+
     with torch.no_grad():
         for step, (images, labels, obs_ids) in enumerate(pbar):
             t1 = time.perf_counter()
@@ -260,6 +261,8 @@ def evaluate(
 
             all_obs_ids.extend(obs_ids)
             inputs, image_counts = _unpack_and_transfer(images, device)
+            num_photos.extend(image_counts)
+
             labels_dev: Tensor = labels.to(device, non_blocking=non_blocking)
 
             if device.type == "cuda":
@@ -295,30 +298,64 @@ def evaluate(
             t0 = time.perf_counter()
             compute_time += t0 - t1
 
-    if device.type == "cuda":
-        t_sync = time.perf_counter()
-        torch.cuda.synchronize()
-        compute_time += time.perf_counter() - t_sync
-
-    all_labels_np = torch.cat(all_labels).numpy()
-    all_preds_raw_np = torch.cat(all_preds_raw).numpy()
-
     val_loss = float((total_loss_t / n_batches).item())
     classes_loss_vals = (classes_loss_t / n_batches).cpu().tolist()
 
+    all_labels_np = torch.cat(all_labels).numpy()
+    all_preds_raw = torch.cat(all_preds_raw)
+    all_preds_raw_np = all_preds_raw.numpy()
+    probs = torch.sigmoid(all_preds_raw).numpy()
+
+    return EvalForwardOutput(
+        obs_ids=all_obs_ids,
+        num_photos=np.ndarray(num_photos),
+        labels=all_labels_np,
+        logits=all_preds_raw_np,
+        probs=probs,
+        val_loss=val_loss,
+        classes_loss_vals=classes_loss_vals,
+        entropy_buffers=entropy_buffers,
+        step_profiling=StepProfiling(data_time=data_time, compute_time=compute_time),
+    )
+
+
+def evaluate(
+    model: PhenologyModel,
+    dataloader: DataLoader,
+    criterion: nn.Module,
+    device: device,
+    epoch: int,
+    pos_ratios: list[float],
+    use_cached: bool = False,
+) -> tuple[EpochMetrics, StepProfiling, MetricsProfiling]:
+    """Evaluate the model on validation set with rich multi-label metrics."""
+
+    eval_output = run_eval_forward(
+        model=model,
+        dataloader=dataloader,
+        criterion=criterion,
+        device=device,
+        epoch=epoch,
+    )
+
+    if device.type == "cuda":
+        t_sync = time.perf_counter()
+        torch.cuda.synchronize()
+        eval_output.step_profiling.compute_time += time.perf_counter() - t_sync
+
     if mlflow.active_run():
-        val_metrics = {"val/loss": val_loss}
-        for c, val in zip(CLASS_ORDER, classes_loss_vals):
+        val_metrics = {"val/loss": eval_output.val_loss}
+        for c, val in zip(CLASS_ORDER, eval_output.classes_loss_vals):
             val_metrics[f"val/{c}_loss"] = float(val)
         mlflow.log_metrics(val_metrics, step=epoch)
 
     t1 = time.perf_counter()
 
     eval_metrics = compute_metrics(
-        all_preds_raw=all_preds_raw_np,
-        all_labels=all_labels_np,
+        all_preds_raw=eval_output.logits,
+        all_labels=eval_output.labels,
         pos_ratios=pos_ratios,
-        val_loss=val_loss,
+        val_loss=eval_output.val_loss,
         prefix="val",
     )
     compute_metrics_time = time.perf_counter() - t1
@@ -326,14 +363,14 @@ def evaluate(
 
     log_epoch_metrics(
         metrics=eval_metrics,
-        all_preds_raw=all_preds_raw_np,
-        all_labels=all_labels_np,
+        all_preds_raw=eval_output.logits,
+        all_labels=eval_output.labels,
         epoch=epoch,
     )
     log_metrics_time = time.perf_counter() - t2
     t2 = time.perf_counter()
 
-    log_attention_entropy_records(epoch, entropy_buffers, prefix="val")
+    log_attention_entropy_records(epoch, eval_output.entropy_buffers, prefix="val")
     log_attention_metrics_time = time.perf_counter() - t2
 
     metrics_time = MetricsProfiling(
@@ -342,7 +379,7 @@ def evaluate(
         log_attention_metrics_time=log_attention_metrics_time,
     )
 
-    return eval_metrics, StepProfiling(data_time, compute_time), metrics_time
+    return eval_metrics, eval_output.step_profiling, metrics_time
 
 
 def execute(
