@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import itertools
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -17,7 +17,7 @@ from .dataloader import (
     build_single_dataloader,
     build_train_pipeline_dataloaders,
     collate_fn,
-    collate_fn_cached,
+    collate_fn_cached_packed,
 )
 from .dataset import build_cached_datasets, build_datasets, build_eval_dataset
 
@@ -133,13 +133,9 @@ def build_train_cached_data_pipeline(
 
     train_loader, val_loader, test_loader = build_train_pipeline_dataloaders(
         datasets,
-        replace(
-            configs.dataloaders_params,
-            num_workers=0,
-            persistent_workers=False,
-        ),
+        configs.dataloaders_params,
         seed=seed,
-        collate=collate_fn_cached,
+        collate=collate_fn_cached_packed,
     )
 
     return TrainDataPipeline(

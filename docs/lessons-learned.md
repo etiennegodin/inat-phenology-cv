@@ -31,6 +31,14 @@ The 20% subsample for hyperparameter screening ran at about half the cost of a f
 
 In early comparisons, BioCLIP 2 improved on BioCLIP for some classes. Another visible difference was much lower variance across seeds for Flower Budding. A mean score alone would have hidden that.
 
+## Profile the GPU loop before blaming I/O
+
+Early Colab L4 runs sat at ~9% GPU utilization on frozen heads and hit >80% VRAM on small cross-attention heads. The culprit wasn't disk I/O — it was Python overhead and hidden memory retention in the training loop. Looping over individual variable-length observations inside `AttentionBranch` launched ~1.2M tiny CUDA kernels per epoch (vectorizing it with `scatter_reduce_` and `index_add_` gave an 89.5× head speedup), storing un-detached `class_weights` pinned live autograd graphs in VRAM until epoch end, and per-step `.item()` / `torch.cuda.synchronize()` calls stalled the CPU–GPU pipeline. **Lesson:** profile compute, data, and VRAM separately; vectorize variable-length bags, detach anything logged, and pair `pin_memory=True` with `non_blocking=True` on a single packed tensor.
+
+## Intermediate token caches trade GPU compute for RAM and disk bandwidth
+
+Caching frozen `[CLS]` embeddings (`cache_to_layer=0`, ~200 MB) fits easily in RAM and is an unambiguous speedup. Caching full intermediate ViT-L token grids (`cache_to_layer=1`, 56 GB) was 3.5× larger than the raw JPEGs (16 GB) and exceeded the Colab instance's 53 GB host RAM. With random shuffling, Linux's page cache thrashed every epoch, producing an ON/OFF square wave in `nvtop` where the GPU waited ~4s between batches. Pushing `num_workers` from 4 to 8 made it *worse* by adding disk contention and shrinking the OS file cache with larger prefetch buffers. Streaming the 16 GB raw images instead fit cleanly in RAM and cost only ~30s more per epoch despite running all 24 ViT-L blocks — while unlocking live data augmentation for free. **Lesson:** measure the cache-vs-stream break-even directly; when an intermediate cache overflows host RAM, the remaining speed advantage over streaming compressed images can be surprisingly small (unless reads are made sequential by shard).
+
 ## Still open
 
 - When should unfreezing fire, given that one class's label noise can distort an "all classes stale" rule?

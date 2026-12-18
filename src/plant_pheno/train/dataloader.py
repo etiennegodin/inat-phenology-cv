@@ -46,6 +46,30 @@ def _set_generator(seed):
     return torch.Generator().manual_seed(seed)
 
 
+def collate_fn_cached_packed(
+    batch: list[tuple[torch.Tensor, torch.Tensor, int]],
+) -> tuple[tuple[torch.Tensor, list[int]], torch.Tensor, list[int]]:
+    """Packed collate for CachedEmbeddingDataset.
+
+    Concatenates all observation embeddings in the batch into a single
+    contiguous tensor inside the DataLoader worker so ``pin_memory=True`` pins
+    one tensor and ``workflow.py`` performs a single ``non_blocking=True``
+    H2D transfer instead of one transfer per observation.
+    """
+    embeddings = []
+    image_counts = []
+    labels = []
+    obs_ids = []
+    for emb_tensor, label, obs_id in batch:
+        embeddings.append(emb_tensor)
+        image_counts.append(emb_tensor.size(0))
+        labels.append(label)
+        obs_ids.append(obs_id)
+
+    stacked = torch.cat(embeddings, dim=0)
+    return (stacked, image_counts), torch.stack(labels), obs_ids
+
+
 def build_single_dataloader(
     params: DataLoadersParams,
     dataset: PhenologyDataset | CachedEmbeddingDataset,
