@@ -177,7 +177,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--dataset",
-        choices=["smoke_300", "v1", "all"],
+        choices=[
+            "smoke_300",
+            "v1",
+            "v1_tests",
+            "all",
+        ],
         default="smoke_300",
         help="Which dataset split/subset to package and upload (default: smoke_300).",
     )
@@ -280,6 +285,31 @@ def main() -> None:
                 path_in_repo="photos/v1",
                 private=private,
                 commit_message="Upload v1 sharded photo tars",
+                large_folder_root=stage_dir,
+            )
+    if args.dataset in {"v1_tests", "all"}:
+        v1_tests_tar_dir = stage_dir / "photos" / "v1_tests"
+        pack_sharded_tars(
+            photo_dir=dataset_root / "photos" / "tests",
+            out_dir=v1_tests_tar_dir,
+            shard_max_bytes=shard_max_bytes,
+            force=args.force_repack,
+        )
+        v1_export_dir = _resolve_v1_export(dataset_root, args.v1_export_dir)
+        if not args.skip_upload:
+            upload_folder_to_hf(
+                repo_id=args.repo_id,
+                local_dir=v1_export_dir,
+                path_in_repo=f"exports/v1/{v1_export_dir.name}",
+                private=private,
+                commit_message=f"Upload v1 parquet exports ({v1_export_dir.name})",
+            )
+            upload_folder_to_hf(
+                repo_id=args.repo_id,
+                local_dir=v1_tests_tar_dir,
+                path_in_repo="photos/v1_tests",
+                private=private,
+                commit_message="Upload v1_tests sharded photo tars",
                 large_folder_root=stage_dir,
             )
 
