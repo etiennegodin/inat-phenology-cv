@@ -30,3 +30,5 @@ CHALLENGE_SPLITS = (
     "test_species",
 )
 ALL_SPLITS = CORE_SPLITS + CHALLENGE_SPLITS
+
+CHECKPOINT_SHA256_TAG = "checkpoint_sha256"

@@ -18,6 +18,7 @@ from torch import cuda
 
 from . import cache, evaluation, train
 from .config import (
+    CHECKPOINT_SHA256_TAG,
     CONFIG_DIR,
     OPTUNA_PRUNERS,
     OPTUNA_SAMPLERS,
@@ -50,7 +51,7 @@ from .train import (
     build_train_data_pipeline,
 )
 from .tune import load_tune_resume_config, make_objective, resolve_study_name
-from .utils import _instantiate
+from .utils import _instantiate, file_sha256
 
 if TYPE_CHECKING:
     from .core.model import PhenologyModel
@@ -363,8 +364,30 @@ def val_cmd(cfg: DictConfig):
         eval_params = replace(eval_params, run_id=run_id)
         target_path = Path(f"{runtime.paths_params.checkpoint_path}/{run_id}.pth")
 
+        use_local = False
+
         # Load from checkpoint dir if exists
         if target_path.exists() and target_path.is_file():
+            expected_sha = client.get_run(run_id).data.tags.get(CHECKPOINT_SHA256_TAG)
+            if expected_sha is None:
+                print(
+                    f"[warn] No {CHECKPOINT_SHA256_TAG} tag on run {run_id}; "
+                    f"loading local checkpoint {target_path}"
+                )
+                use_local = True
+            else:
+                actual_sha = file_sha256(target_path)
+                if actual_sha == expected_sha:
+                    print(f"Verified {CHECKPOINT_SHA256_TAG} ({actual_sha[:12]}...)")
+                    use_local = True
+                else:
+                    print(
+                        f"[warn] Checkpoint SHA-256 mismatch for {target_path} "
+                        f"(local={actual_sha[:12]} != mlflow={expected_sha[:12]}). "
+                        "Falling back to MLflow registry."
+                    )
+
+        if use_local:
             model = Checkpoint.from_file(
                 checkpoint_path=runtime.paths_params.checkpoint_path,
                 run_id=run_id,

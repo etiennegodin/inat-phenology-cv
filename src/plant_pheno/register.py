@@ -10,9 +10,11 @@ import torch
 from mlflow.models import ModelSignature
 from mlflow.types.schema import Array, ColSpec, DataType, Schema
 
+from .config import CHECKPOINT_SHA256_TAG
 from .core import PhenologyPyfunc
 from .infra import resolve_uri
 from .train.checkpoint import Checkpoint
+from .utils import file_sha256
 
 if TYPE_CHECKING:
     from .config import ModelParams
@@ -69,8 +71,11 @@ def register_model(
             torch.save(checkpoint.model.state_dict(), model_state_dict_path)
 
             print("Retrieved artifacts")
+            ckpt_file = Path(checkpoint_path) / f"{run_id}.pth"
+            ckpt_sha256 = file_sha256(ckpt_file)
 
             with mlflow.start_run(run_id=run_id):
+                mlflow.set_tag(CHECKPOINT_SHA256_TAG, ckpt_sha256)
                 model_info = mlflow.pyfunc.log_model(
                     python_model=PhenologyPyfunc(),
                     artifacts={
