@@ -95,3 +95,4 @@ include = [
   "src/**",
   "scripts/**"
 ]
+useLibraryCodeForTypes = false

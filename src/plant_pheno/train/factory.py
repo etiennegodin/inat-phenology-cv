@@ -4,7 +4,7 @@ import itertools
 import logging
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from torch import nn, optim
 from torch.optim.lr_scheduler import CosineAnnealingLR, LinearLR, SequentialLR
@@ -22,6 +22,7 @@ from .dataloader import (
 from .dataset import build_cached_datasets, build_datasets, build_eval_dataset
 
 if TYPE_CHECKING:
+    import torch
     from torchvision.transforms.v2 import Compose
 
     from ..config.params import OptimizerParams, SchedulerParams
@@ -51,7 +52,11 @@ class EvalDataPipeline(DataPipeline):
 
 
 def build_eval_data_pipeline(
-    configs: Config, set_name: str, val_transforms: Compose, device, seed: int = 42
+    configs: Config,
+    set_name: str,
+    val_transforms: Compose,
+    device: torch.device | str,
+    seed: int = 42,
 ) -> EvalDataPipeline:
 
     image_dir = None
@@ -83,7 +88,10 @@ def build_eval_data_pipeline(
 
 
 def build_train_data_pipeline(
-    configs: Config, backbone_name: str, device, seed: int = 42
+    configs: Config,
+    backbone_name: str,
+    device: torch.device | str,
+    seed: int = 42,
 ) -> TrainDataPipeline:
     """Builds datasets, dataloaders, criterion, and pos_ratios once."""
     # Transforms come directly from the backbone
@@ -112,7 +120,7 @@ def build_train_data_pipeline(
 def build_train_cached_data_pipeline(
     configs: Config,
     cache_dir: Path,
-    device,
+    device: torch.device | str,
     seed: int = 42,
 ) -> TrainDataPipeline:
     """Builds datasets, dataloaders, criterion, and pos_ratios from
@@ -144,7 +152,9 @@ def build_train_cached_data_pipeline(
     )
 
 
-def build_scheduler(optimizer: optim.Optimizer, params: SchedulerParams, eta_min=1e-7):
+def build_scheduler(
+    optimizer: optim.Optimizer, params: SchedulerParams, eta_min: float = 1e-7
+) -> SequentialLR:
     warmup = LinearLR(
         optimizer,
         start_factor=0.1,
@@ -181,7 +191,7 @@ def build_pipeline_optimizer(
             branch.head.parameters() for branch in model.branches
         )
 
-    backbone_groups = []
+    backbone_groups: list[dict[str, Any]] = []
     seen_param_ids: set[int] = set()
     trainable_blocks = (
         model.backbone.get_trainable_blocks()
