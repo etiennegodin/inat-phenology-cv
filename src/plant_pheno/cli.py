@@ -40,6 +40,7 @@ from .infra import (
     init_logger,
     mlflow_socks_patch,  # noqa
     resolve_mlflow_experiment,
+    resolve_model_info_for_run,
     resolve_resume_run,
     resolve_uri,
     seed_everything,
@@ -340,6 +341,12 @@ def val_cmd(cfg: DictConfig):
         print(
             f"Loaded model from {runtime.paths_params.checkpoint_path}/"
             f"{eval_params.run_id}.pth"
+        )
+        model_name, model_version = resolve_model_info_for_run(eval_params.run_id)
+        eval_params = replace(
+            eval_params,
+            model_name=model_name,
+            model_version=model_version,
         )
 
     # Fallback to mlflow

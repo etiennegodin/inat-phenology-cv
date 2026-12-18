@@ -58,8 +58,8 @@ class CleanlabParams:
 class EvalParams:
     split: str = "val"
     run_id: str | None = None
-    model_name: str = "cv_pheno_bioclip"
-    model_version: int = 1
+    model_name: str | None = "cv_pheno_bioclip"
+    model_version: int | None = 1
     device: str = "cuda"
     eval_db_path: str | None = None
     no_db: bool = False

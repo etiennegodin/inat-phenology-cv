@@ -5,6 +5,7 @@ from .mlflow_helpers import (
     get_mlflow_run_id,
     patch_mlflow_socks,
     resolve_mlflow_experiment,
+    resolve_model_info_for_run,
     resolve_resume_run,
     resolve_uri,
     save_log,
@@ -21,4 +22,5 @@ __all__ = [
     "patch_mlflow_socks",
     "resolve_mlflow_experiment",
     "resolve_resume_run",
+    "resolve_model_info_for_run",
 ]

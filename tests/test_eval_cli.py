@@ -32,6 +32,8 @@ def _setup_eval_stubs(
     *,
     run_id: str | None = "run-abc",
     run_tags: dict[str, str] | None = None,
+    model_versions: list[SimpleNamespace] | None = None,
+    search_error: Exception | None = None,
 ):
     local_model = SimpleNamespace(source="local")
     registry_model = SimpleNamespace(source="registry")
@@ -39,6 +41,7 @@ def _setup_eval_stubs(
         "local_loads": [],
         "registry_loads": [],
         "mlflow_client_inits": 0,
+        "search_model_versions": [],
         "executed": [],
     }
 
@@ -62,6 +65,12 @@ def _setup_eval_stubs(
 
     monkeypatch.setattr(cli.mlflow.pytorch, "load_model", fake_pytorch_load)
 
+    def fake_search_model_versions(filter_string):
+        calls["search_model_versions"].append(filter_string)
+        if search_error is not None:
+            raise search_error
+        return model_versions if model_versions is not None else []
+
     def fake_client(_uri):
         calls["mlflow_client_inits"] += 1
         return SimpleNamespace(
@@ -69,6 +78,7 @@ def _setup_eval_stubs(
             get_run=lambda _rid: SimpleNamespace(
                 data=SimpleNamespace(tags=run_tags or {})
             ),
+            search_model_versions=fake_search_model_versions,
         )
 
     monkeypatch.setattr(cli, "MlflowClient", fake_client)
@@ -119,19 +129,81 @@ def test_checkpoint_saver_sets_sha256_tag_matching_saved_file(
     assert logged_tags == [(CHECKPOINT_SHA256_TAG, file_sha256(saved_file))]
 
 
-def test_eval_cli_direct_run_id_loads_local_without_mlflow(
+def test_eval_cli_direct_run_id_resolves_registered_model_info(
     tmp_path: Path, monkeypatch
 ) -> None:
-    calls, local_model, _ = _setup_eval_stubs(monkeypatch, tmp_path)
+    calls, local_model, _ = _setup_eval_stubs(
+        monkeypatch,
+        tmp_path,
+        model_versions=[
+            SimpleNamespace(
+                name="actual_model",
+                version="1",
+                creation_timestamp=100,
+            ),
+            SimpleNamespace(
+                name="actual_model",
+                version="7",
+                creation_timestamp=200,
+            ),
+        ],
+    )
     cfg = _compose_eval_cfg(["eval.run_id=direct-run-123"])
 
     cli.val_cmd(cfg)
 
-    assert calls["mlflow_client_inits"] == 0
+    assert calls["mlflow_client_inits"] == 1
+    assert calls["search_model_versions"] == ["run_id='direct-run-123'"]
     assert len(calls["local_loads"]) == 1
     assert calls["local_loads"][0][1] == "direct-run-123"
     assert calls["registry_loads"] == []
     assert calls["executed"][0][1] is local_model
+    eval_params = calls["executed"][0][3]
+    assert eval_params.run_id == "direct-run-123"
+    assert eval_params.model_name == "actual_model"
+    assert eval_params.model_version == 7
+
+
+def test_eval_cli_direct_run_id_clears_model_info_when_unregistered(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    calls, local_model, _ = _setup_eval_stubs(
+        monkeypatch,
+        tmp_path,
+        model_versions=[],
+    )
+    cfg = _compose_eval_cfg(["eval.run_id=unregistered-run-456"])
+
+    cli.val_cmd(cfg)
+
+    captured = capsys.readouterr().out
+    assert "No registered model version found" in captured
+    assert calls["executed"][0][1] is local_model
+    eval_params = calls["executed"][0][3]
+    assert eval_params.run_id == "unregistered-run-456"
+    assert eval_params.model_name is None
+    assert eval_params.model_version is None
+
+
+def test_eval_cli_direct_run_id_clears_model_info_when_mlflow_unreachable(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    calls, local_model, _ = _setup_eval_stubs(
+        monkeypatch,
+        tmp_path,
+        search_error=RuntimeError("connection refused"),
+    )
+    cfg = _compose_eval_cfg(["eval.run_id=offline-run-789"])
+
+    cli.val_cmd(cfg)
+
+    captured = capsys.readouterr().out
+    assert "Failed to query MLflow model info" in captured
+    assert calls["executed"][0][1] is local_model
+    eval_params = calls["executed"][0][3]
+    assert eval_params.run_id == "offline-run-789"
+    assert eval_params.model_name is None
+    assert eval_params.model_version is None
 
 
 def test_eval_cli_registered_model_uses_local_when_sha256_matches(

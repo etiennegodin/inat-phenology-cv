@@ -78,8 +78,8 @@ def read_parquet(file_path):
 
 def log_model_evaluation(
     eval_db_path: str | Path,
-    model_name: str,
-    model_version: str | int,
+    model_name: str | None,
+    model_version: str | int | None,
     run_id: str | None,
     split: str,
     dataset_path: str | Path,
@@ -150,9 +150,9 @@ def log_model_evaluation(
     payload: dict[str, Any] = {
         "eval_id": eval_id,
         "timestamp": now,
-        "model_name": str(model_name),
-        "model_version": str(model_version),
-        "run_id": str(run_id),
+        "model_name": str(model_name) if model_name is not None else None,
+        "model_version": str(model_version) if model_version is not None else None,
+        "run_id": str(run_id) if run_id is not None else None,
         "split": str(split),
         "dataset_file": dataset_file_str,
         "dataset_path": dataset_path_str,

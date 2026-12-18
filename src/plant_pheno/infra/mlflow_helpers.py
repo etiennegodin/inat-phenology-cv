@@ -6,12 +6,43 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import mlflow
+from mlflow import MlflowClient
 from omegaconf import DictConfig
 
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from mlflow.entities import Experiment
+
+
+def resolve_model_info_for_run(run_id: str) -> tuple[str | None, int | None]:
+    """Look up registered model name and version for an MLflow run_id.
+
+    Returns ``(None, None)`` if the run has no registered model version or if
+    MLflow cannot be reached.
+    """
+    try:
+        client = MlflowClient(resolve_uri())
+        versions = client.search_model_versions(f"run_id='{run_id}'")
+    except Exception as exc:
+        print(
+            f"[warn] Failed to query MLflow model info for run {run_id}: {exc}. "
+            "Logging model_name and model_version as NULL."
+        )
+        return None, None
+
+    if not versions:
+        print(
+            f"[warn] No registered model version found for run {run_id}. "
+            "Logging model_name and model_version as NULL."
+        )
+        return None, None
+
+    mv = max(
+        versions,
+        key=lambda v: (getattr(v, "creation_timestamp", 0) or 0, int(v.version)),
+    )
+    return mv.name, int(mv.version)
 
 
 def resolve_resume_run(

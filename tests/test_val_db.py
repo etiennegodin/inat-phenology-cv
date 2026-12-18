@@ -170,3 +170,28 @@ def test_dynamic_columns_when_new_classes_arise(sample_epoch_metrics):
         # Version 1 should have NaN / None for newly added Budding columns
         v1_row = df[df["model_version"] == "1"].iloc[0]
         assert pd.isna(v1_row["pr_auc_Budding"])
+
+
+def test_log_model_evaluation_stores_null_for_none_model_info(sample_epoch_metrics):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = Path(tmpdir) / "test_evals.duckdb"
+
+        log_model_evaluation(
+            eval_db_path=db_path,
+            model_name=None,
+            model_version=None,
+            run_id="unregistered-run-123",
+            split="test",
+            dataset_path="/path/to/data/test.parquet",
+            dataset_table="test",
+            seed=42,
+            is_test_mode=False,
+            metrics=sample_epoch_metrics,
+        )
+
+        df = get_model_evaluations(db_path)
+        assert len(df) == 1
+        row = df.iloc[0]
+        assert row["run_id"] == "unregistered-run-123"
+        assert pd.isna(row["model_name"])
+        assert pd.isna(row["model_version"])
