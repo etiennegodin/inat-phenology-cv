@@ -18,6 +18,9 @@ sources:
   - name: frozen_splits
     path: ../manifests/gbif_cv_pheno_v1_splits.parquet
     kind: parquet
+  - name: ecoregions
+    path: ../data/terr_ecoregions_v2_level_iii_shapefile/NA_TerrEcoregions_III/data/NA_Terrestrial_Ecoregions_v2_level3.shp
+    kind: shp
 raw:
   dir: ../queries/gbif
   steps:
@@ -30,6 +33,7 @@ stage:
     - staging/02_main
     - macros/main
     - staging/03_prep_geo_sets
+    - staging/04_ecoregions
     - tests/00_schema
     - tests/01_species
     - tests/02_geo
