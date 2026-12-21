@@ -131,7 +131,7 @@ def execute(
         val_loss=fwd.val_loss,
         num_photos=fwd.num_photos,
         eval_params=eval_params,
-        eval_db_path=eval_params.eval_db_path,
+        eval_db_path=configs.paths_params.eval_db_path,
         dataset_path=f"{configs.paths_params.data_root}/{eval_params.split}.parquet",
         seed=training_params.seed,
     )
