@@ -1,0 +1,6 @@
+model_name,pooled_test,pooled_geo_ood,pooled_test_species,ws_test,ws_geo_ood,ws_test_species
+baseline_global,-0.0,-0.0,0.0,0.0,0.0,0.0
+baseline_species,0.512,0.461,0.056,0.0,0.0,0.0
+baseline_gbm,0.815,0.704,0.28,0.786,0.601,0.391
+cv_pheno_dinov3,0.891,0.862,0.769,0.853,0.818,0.679
+cv_pheno_bioclip2,0.923,0.896,0.785,0.898,0.837,0.703
