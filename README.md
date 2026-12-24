@@ -1,5 +1,12 @@
 # inat-phenology-cv
 
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![License: MIT](https://img.shields.io/badge/Code%20License-MIT-green.svg)](LICENSE)
+<!-- Uncomment once #6 is live:
+[![Hugging Face Space](https://img.shields.io/badge/%F0%9F%A4%97%20Live%20Demo-HF%20Space-FFD21E)](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv)
+-->
+
 Multi-image, multi-label plant phenology classification from iNaturalist photos. I built this end to end as a computer vision and ML engineering portfolio project—from leak-free GBIF dataset curation and hardware-aware embedding caching to out-of-distribution (OOD) evaluation, statistical testing, and inference.
 
 <!-- TODO (Issue #7): add observation-bag example above plot, e.g. docs/figs/attention_example.png -->
