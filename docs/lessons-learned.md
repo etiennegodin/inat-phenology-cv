@@ -53,5 +53,5 @@ Three training seeds measure *training* randomness, not *test-set* sampling unce
 
 ## Still open
 
-- How much of Flower Budding's remaining error is human label ambiguity vs. model weakness (tracked in Issue `#11`)?
+- How much of Flower Budding's remaining error is human label ambiguity vs. model weakness (tracked in Issue `#7`)?
 - How well do BioCLIP 2 vs. DINOv3 generalize outside North America on completely unfamiliar plant families (Issue `#10`)?

@@ -25,12 +25,13 @@ The project began as an enrichment step for a companion project, [inat-obs-score
 | **v0.19** No-pixel baselines, within-species & cluster bootstrap | 3-rung no-pixel baseline ladder (Global, Bayesian taxonomic-backoff Species Prior, Metadata GBM), within-species `pr_norm_excess`, paired observer-cluster bootstrap 95% CIs, and final benchmark report (`docs/results.md`) | Prove visual phenology skill beyond metadata/species priors with rigorous uncertainty estimates |
 | **v0.20** Calibration *(next — Issue `#5`)* | Post-hoc Platt scaling and locked `val` per-class operating thresholds | Calibrated probabilities and leak-free fixed-threshold F1 |
 | **v0.21** Webapp & HF Spaces *(next — Issue `#6`)* | FastAPI/Uvicorn interactive demo hosted on Hugging Face Spaces (`webapp` branch) | Live portfolio demo for scoring any iNaturalist observation URL |
-| **v2.0** Future directions *(backlog — Issues `#9`–`#11`)* | Commercial-safe `CC0`/`CC-BY` dataset without Québec filter, non-North-America floristic OOD stress test, qualitative attention gallery & distillation | Broader generalization, permissive licensing, and faster inference |
+| **v2.0** Future directions *(backlog — Issues `#7`, `#9`–`#11`)* | Qualitative error analysis & attention gallery (`#7`), commercial-safe `CC0`/`CC-BY` dataset without Québec filter (`#9`), non-North-America floristic OOD stress test (`#10`), and distillation (`#11`) | Broader generalization, interpretability, permissive licensing, and faster inference |
 
 ## Where it's going
 
 - Post-hoc Platt calibration and locked `val` thresholds (Issue `#5`)
 - Live FastAPI demo on Hugging Face Spaces (Issue `#6`)
+- Qualitative error analysis & CLAM-MB attention gallery (Issue `#7`)
 - Commercial-safe `v2` dataset (`CC0`/`CC-BY`, broader flora — Issue `#9`)
 - Non-North-America floristic OOD stress test (Issue `#10`)
-- Qualitative error analysis, CLAM-MB attention gallery, and distillation (Issue `#11`)
+- Knowledge distillation from BioCLIP 2 to a compact student backbone (Issue `#11`)
