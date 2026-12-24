@@ -161,9 +161,11 @@ Generated from `datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb` (`dataset.all_sp
 
 ## Reproducibility
 
-All summary CSVs in [`results/`](../results/) and figures in [`docs/figs/`](figs/) are generated from `data/model_evaluations.duckdb`, `data/eval_predictions/*.parquet`, and `datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb` via [`notebooks/metrics/`](../notebooks/metrics/):
+All summary CSVs in [`results/`](../results/) and figures in [`docs/figs/`](figs/) are generated from `data/model_evaluations.duckdb`, `data/eval_predictions/*.parquet`, and `datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb` via [`queries/reporting/`](../queries/reporting/) and [`notebooks/metrics/`](../notebooks/metrics/):
 
+- [`queries/reporting/01_eval_macros_and_views.sql`](../queries/reporting/01_eval_macros_and_views.sql) & [`02_export_results.sql`](../queries/reporting/02_export_results.sql): DuckDB macros, `ws.*` / `lift.*` / `results.*` views, and CSV exports (`results/pr_*.csv`).
+- [`queries/reporting/dataset_split_card.sql`](../queries/reporting/dataset_split_card.sql): split summary card, train-overlap leakage audit, and license counts.
 - [`backbone_comparisons.ipynb`](../notebooks/metrics/backbone_comparisons.ipynb): `val` backbone × aggregator & unfreezing sweep plots.
-- [`within_species_pr_auc.ipynb`](../notebooks/metrics/within_species_pr_auc.ipynb) & [`per_class_breakdown.ipynb`](../notebooks/metrics/per_class_breakdown.ipynb): pooled + within-species tables (`results/pr_*.csv`) and per-class heatmap.
+- [`within_species_pr_auc.ipynb`](../notebooks/metrics/within_species_pr_auc.ipynb) & [`per_class_breakdown.ipynb`](../notebooks/metrics/per_class_breakdown.ipynb): within-species evaluation table (`within_species_evaluation`) and per-class heatmap.
 - [`recordedBy_bootstrap.ipynb`](../notebooks/metrics/recordedBy_bootstrap.ipynb): paired observer-cluster bootstrap CIs (`boot.results`, `results/bootstrap_macro_ci.csv`).
 - [`fig1_ood_results.ipynb`](../notebooks/metrics/fig1_ood_results.ipynb): Figure 1 (`docs/figs/ood_generalization_and_delta.png`).
