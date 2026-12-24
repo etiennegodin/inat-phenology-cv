@@ -20,6 +20,14 @@ Everything in the main package lives under `src/plant_pheno/`, paired with the [
 | `utils/` | Shared tensor, path, and git utilities |
 | `evaluation.py`, `cleanlab.py`, `review.py`, `register.py`, `status.py`, `test.py` | Command implementations behind the CLI |
 
+Top-level repository directories outside `src/plant_pheno/`:
+
+- `configs/` — Hydra config groups (`env`, `command`, `architecture`, `experiment`) and GBIF pipeline YAMLs
+- `queries/` — DuckDB SQL scripts for GBIF staging, splits, Kish `DEFF` macros, and taxonomic baselines
+- `manifests/` — Frozen split manifests (`gbif_cv_pheno_v1_splits.parquet` + `.json`)
+- `notebooks/metrics/` & `results/` — Evaluation notebooks, exported benchmark CSV/Markdown tables, and bootstrap CIs
+- `scripts/`, `external/`, `tests/`, `docs/` — Utility scripts, `inat_dataset_tools` + `dinov3` submodules, pytest suite, and design docs
+
 ## Two install profiles
 
 This codebase holds both the training pipeline and the inference pipeline, but they don't need the same dependencies. Both rely on `external/inat_dataset_tools` (`[client,sql]`). A plain `pip install -e .` gives the inference side: load a registered model and score observations. The full training stack (training, tuning, label audits) needs the `[train]` (or `[dev]`) extra. Keeping them apart means someone who only wants predictions doesn't have to install the training dependencies.

@@ -1,6 +1,6 @@
 # Benchmark Results
 
-This report documents the full evaluation of **BioCLIP 2** (top 1 transformer block unfrozen + CLAM-MB pooling) and **DINOv3** (frozen + patch cross-attention) on the frozen `gbif_cv_pheno_v1` benchmark against a three-rung **no-pixel baseline ladder**.
+This report documents the evaluation of **BioCLIP 2** (top 1 transformer block unfrozen + CLAM-MB pooling) and **DINOv3** (frozen + patch cross-attention) on the frozen `gbif_cv_pheno_v1` benchmark against a three-rung **no-pixel baseline ladder**.
 
 ![In-Distribution & OOD Generalization with Paired Bootstrap Deltas](figs/ood_generalization_and_delta.png)
 
@@ -8,41 +8,41 @@ This report documents the full evaluation of **BioCLIP 2** (top 1 transformer bl
 
 ## Metric Choice: Why PR-AUC Normalized Excess?
 
-Class prevalences shift substantially across evaluation splits—for example, `Flowering` ranges from `54.3%` (`test_geo_1`) to `69.0%` (`test_species`), and `Flower_Budding` ranges from `13.2%` (`test_geo_2`) to `20.6%` (`test_species`). Because raw PR-AUC has a random-classifier floor equal to class prevalence $p$, raw PR-AUC cannot be compared cleanly across splits or against within-species subsets.
+Class prevalences shift across evaluation splits—for example, `Flowering` ranges from 54.3% (`test_geo_1`) to 69.0% (`test_species`), and `Flower_Budding` ranges from 13.2% (`test_geo_2`) to 20.6% (`test_species`). Because raw PR-AUC has a no-skill floor equal to class prevalence $p$, raw PR-AUC cannot be compared cleanly across splits or against within-species subsets.
 
-We therefore lead with **PR-AUC Normalized Excess**:
+I therefore lead with **PR-AUC Normalized Excess**:
 
 $$\text{PR-Norm-Excess} = \frac{\text{PR-AUC} - p}{1 - p}$$
 
-A random (global-prior) classifier scores `0.0`, and a perfect classifier scores `1.0`, putting every split and class on a common scale. Raw `PR-AUC` is included in the collapsible appendix below.
+A prevalence-only classifier scores 0.0 and a perfect classifier scores 1.0, putting every split and class on a common scale. Raw PR-AUC is included in the collapsible appendix below.
 
 ---
 
 ## 1. No-Pixel Baseline Ladder vs. Vision Finalists
 
-To verify that visual models learn genuine phenological signal rather than species priors or seasonal/geographic shortcuts, we compare both vision finalists (3-seed mean) against three increasingly strong **no-pixel** baselines trained strictly on `train`:
+To check how much visual models add beyond taxonomic priors and seasonal/geographic cues, I compare both vision finalists against three increasingly strong **no-pixel** baselines fitted strictly on `train`:
 
 1. **Global Prior (`baseline_global`):** constant training-set prevalence per class.
 2. **Species Prior (`baseline_species`):** empirical Bayes hierarchical taxonomic backoff (`species → genus → family → order → class → global`, see [`queries/gbif/baselines/species.sql`](../queries/gbif/baselines/species.sql)), shrinking sparse taxon counts toward parent-rank priors.
 3. **Metadata GBM (`baseline_gbm`):** LightGBM trained on day-of-year, coordinates, ecoregions, and taxonomy (no pixels).
 
-We report both **Pooled** performance and **Within-Species** performance (average metric computed *inside* each species with sufficient positive and negative support, where any species-level prior scores `0.0` by construction).
+I report both **Pooled** scores (3-seed mean ± std for vision models) and **Within-Species** scores (evaluated on the primary registered checkpoint `seed=42`, averaging per-`taxonID` scores across all taxa with at least **5 positives and 5 negatives** in that split: 55–77 qualifying taxa per class in `test`, 51–83 across `test_geo_1`–`4`, and 39–53 of the 87 species in `test_species`). Any constant-per-species predictor scores 0.0 within species by construction.
 
-### Macro PR-AUC Normalized Excess (3-seed mean for vision models)
+### Macro PR-AUC Normalized Excess
 
 | Model | Pooled `test` | Pooled `geo_ood` (mean 1–4) | Pooled `test_species` | Within-Sp. `test` | Within-Sp. `geo_ood` | Within-Sp. `test_species` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Global Prior (no pixels) | 0.000 | 0.000 | 0.000 | 0.000\* | 0.000\* | 0.000\* |
 | Species Prior (no pixels) | 0.482 | 0.449 | 0.125 | 0.000\* | 0.000\* | 0.000\* |
 | Metadata GBM (no pixels) | 0.706 | 0.606 | 0.226 | 0.662 | 0.533 | 0.257 |
-| DINOv3 (frozen, Cross-Attn) | 0.795 | 0.753 | 0.699 | 0.784 | 0.748 | 0.638 |
-| **BioCLIP 2 (1-block, CLAM-MB)** | **0.828** | **0.788** | **0.705** | **0.815** | **0.784** | **0.667** |
+| DINOv3 (frozen, Cross-Attn) | 0.795 ± 0.004 | 0.753 ± 0.003 | 0.699 ± 0.005 | 0.784 | 0.748 | 0.638 |
+| **BioCLIP 2 (1-block, CLAM-MB)** | **0.828 ± 0.001** | **0.788 ± 0.001** | **0.705 ± 0.009** | **0.815** | **0.784** | **0.667** |
 
 *\*By definition, constant-per-species predictors have zero ranking skill within any single species.*
 
 **Key findings:**
-- **Pixels dominate metadata:** Both vision models outperform the Metadata GBM by **`+0.089` to `+0.183`** on seen-species splits (`test`, `geo_ood`) and by **`+0.473` to `+0.479`** on unseen species (`test_species`), where metadata shortcuts collapse (`0.226`).
-- **BioCLIP 2 is not relying on species-prior shortcuts:** On pooled `test_species`, BioCLIP 2 and DINOv3 tie (`0.705` vs `0.699`), yet strictly **within** unseen species (`ws_test_species`), BioCLIP 2 keeps the same **`+0.029`** margin (`0.667` vs `0.638`) that it holds everywhere else (`+0.031` on `ws_test`, `+0.036` on `ws_geo_ood`). Its pooled `test_species` compression reflects cross-species score-offset calibration drift rather than weaker phenology perception.
+- **Pixels dominate metadata:** Both vision models outperform the Metadata GBM by **+0.089 to +0.182** on seen-species splits (`test`, `geo_ood`) and by **+0.473 to +0.479** on unseen species (`test_species`), where metadata shortcuts degrade sharply (0.226).
+- **Within-species ranking holds up on unseen taxa:** On pooled `test_species`, BioCLIP 2 and DINOv3 are virtually tied (0.705 vs. 0.699, with higher seed variance ±0.009), yet strictly *within* unseen species (`ws_test_species`), BioCLIP 2 retains a **+0.029** margin (0.667 vs. 0.638)—similar to its +0.031 margin on `ws_test` and +0.036 on `ws_geo_ood`. This suggests BioCLIP 2 is not merely leaning on seen-species priors; the loss of its lead when pooling across novel species is consistent with cross-species score-offset shifts, a hypothesis to test directly via post-hoc calibration (Issue `#5`).
 
 <details>
 <summary><strong>Per-Class PR-AUC Normalized Excess (Flowering, Fruiting, Flower Budding)</strong></summary>
@@ -81,8 +81,8 @@ We report both **Pooled** performance and **Within-Species** performance (averag
 | Global Prior | 0.326 | 0.321 | 0.360 | 0.000\* | 0.000\* | 0.000\* |
 | Species Prior | 0.609 | 0.590 | 0.420 | 0.000\* | 0.000\* | 0.000\* |
 | Metadata GBM | 0.771 | 0.700 | 0.491 | 0.777 | 0.706 | 0.544 |
-| DINOv3 (frozen) | 0.832 | 0.801 | 0.768 | 0.848 | 0.829 | 0.735 |
-| **BioCLIP 2 (1-block)** | **0.858** | **0.829** | **0.773** | **0.870** | **0.852** | **0.758** |
+| DINOv3 (frozen) | 0.832 ± 0.003 | 0.801 ± 0.003 | 0.768 ± 0.004 | 0.848 | 0.829 | 0.735 |
+| **BioCLIP 2 (1-block)** | **0.858 ± 0.001** | **0.829 ± 0.000** | **0.773 ± 0.007** | **0.870** | **0.852** | **0.758** |
 
 </details>
 
@@ -92,42 +92,44 @@ We report both **Pooled** performance and **Within-Species** performance (averag
 
 ## 2. Observer-Level Cluster Bootstrap (95% CIs & Paired Deltas)
 
-Because iNaturalist observations from the same observer (`recordedBy`) are correlated (shared camera, framing, locality, and date), standard row-level bootstrapping underestimates variance. We therefore compute **paired observer-level cluster bootstrap 95% confidence intervals** ($B = 1{,}000$ resamples of `recordedBy` clusters with replacement, using identical cluster draws for both models on the primary deployment seed).
+Because iNaturalist observations from the same observer (`recordedBy`) are correlated (shared camera, framing, locality, and date), row-level bootstrapping underestimates test-set variance. I therefore compute **paired observer-level cluster bootstrap 95% confidence intervals** ($B = 1{,}000$ resamples of `recordedBy` clusters with replacement, using identical cluster draws for both models on the primary registered checkpoint `seed=42`).
 
 | Split | BioCLIP 2 (`norm_excess` [95% CI]) | DINOv3 (`norm_excess` [95% CI]) | Paired $\Delta$ (`BioCLIP 2 − DINOv3`) [95% CI] | Significant ($\alpha = 0.05$)? |
 | --- | --- | --- | --- | --- |
-| `test` (ID) | `0.8298 [0.8162, 0.8428]` | `0.7945 [0.7780, 0.8091]` | **`+0.0353 [+0.0258, +0.0458]`** | **Yes** |
-| `test_geo_1` | `0.8161 [0.8003, 0.8330]` | `0.7829 [0.7681, 0.7985]` | **`+0.0333 [+0.0187, +0.0470]`** | **Yes** |
-| `test_geo_2` | `0.7947 [0.7755, 0.8134]` | `0.7599 [0.7452, 0.7760]` | **`+0.0348 [+0.0228, +0.0466]`** | **Yes** |
-| `test_geo_3` | `0.7998 [0.7828, 0.8164]` | `0.7652 [0.7487, 0.7807]` | **`+0.0347 [+0.0246, +0.0458]`** | **Yes** |
-| `test_geo_4` | `0.7482 [0.7330, 0.7638]` | `0.7202 [0.7042, 0.7349]` | **`+0.0280 [+0.0183, +0.0380]`** | **Yes** |
-| `test_species` | `0.6962 [0.6691, 0.7177]` | `0.7012 [0.6818, 0.7209]` | `-0.0050 [-0.0215, +0.0126]` | No (statistical tie) |
+| `test` (ID) | 0.8298 [0.8162, 0.8428] | 0.7945 [0.7780, 0.8091] | **+0.0353 [+0.0258, +0.0458]** | **Yes** |
+| `test_geo_1` | 0.8161 [0.8003, 0.8330] | 0.7829 [0.7681, 0.7985] | **+0.0333 [+0.0187, +0.0470]** | **Yes** |
+| `test_geo_2` | 0.7947 [0.7755, 0.8134] | 0.7599 [0.7452, 0.7760] | **+0.0348 [+0.0228, +0.0466]** | **Yes** |
+| `test_geo_3` | 0.7998 [0.7828, 0.8164] | 0.7652 [0.7487, 0.7807] | **+0.0347 [+0.0246, +0.0458]** | **Yes** |
+| `test_geo_4` | 0.7482 [0.7330, 0.7638] | 0.7202 [0.7042, 0.7349] | **+0.0280 [+0.0183, +0.0380]** | **Yes** |
+| `test_species` | 0.6962 [0.6691, 0.7177] | 0.7012 [0.6818, 0.7209] | -0.0050 [-0.0215, +0.0126] | No (statistical tie) |
 
-- **5/6 splits are decisive wins for BioCLIP 2**, led by `Flower_Budding` (`+0.038` to `+0.070`, all significant) and `Fruiting` (`+0.028` to `+0.043`, all significant).
-- **Pairing removes shared observer variance:** On `test_geo_2`–`test_geo_4`, unpaired CIs slightly touch, yet the paired $\Delta$ CIs remain cleanly above zero (`+0.018` lower bound).
-- **Pooled `test_species` is a statistical tie** across all three classes, matching the higher taxonomic variance across 87 unseen species (`std = 0.0125` vs `0.0069` on `test`).
+- **5 of 6 splits are statistically significant wins for BioCLIP 2**, led by `Flower_Budding` (+0.038 to +0.070, all significant) and `Fruiting` (+0.028 to +0.043, all significant).
+- **Pairing removes shared observer variance:** On `test_geo_2`–`test_geo_4`, unpaired CIs slightly touch, yet the paired $\Delta$ CIs remain cleanly above zero (+0.018 lower bound).
+- **Pooled `test_species` is a statistical tie** across all three classes, reflecting higher taxonomic variance across only 87 sampled unseen species (bootstrap `std` = 0.0125 vs. 0.0069 on `test`).
 
 ---
 
 ## 3. Backbone Selection & Aggregator Ablations (`val`)
 
-Controlled runs on the full training set (`100%`, effective batch size `1,024` images, `lr = 5e-5`, 3 seeds) established our two finalists:
+Controlled runs on the full training set (100%, effective batch size 1,024 images, `lr = 5e-5`, 3 seeds) established the two finalists:
 
 | Configuration | Total Params | Trainable Params | `val` Macro PR-AUC (3 seeds) | Notes |
 | --- | ---: | ---: | ---: | --- |
-| **BioCLIP 2 (1 block unfrozen) + CLAM-MB** | 305.1M | 13.8M | **`0.8646 ± 0.0009`** | Best overall (`Budding 0.652`, `Flowering 0.989`, `Fruiting 0.953`) |
-| BioCLIP 2 (2 blocks unfrozen) + CLAM-MB | 305.1M | ~27M | `0.8620 ± 0.0015` | 2× trainable params; overfits slightly earlier |
-| **DINOv3 (frozen) + Cross-Attention** | 86.7M | 1.07M | **`0.8375 ± 0.0019`** | 3.5× smaller backbone; strong efficiency baseline |
+| **BioCLIP 2 (1 block unfrozen) + CLAM-MB** | 305.1M | 13.8M | **0.8646 ± 0.0009** | Best overall (`Budding` 0.652, `Flowering` 0.989, `Fruiting` 0.953) |
+| BioCLIP 2 (2 blocks unfrozen) + CLAM-MB | 305.1M | 26.4M | 0.8620 ± 0.0015 | 1.9× trainable params; early-stops sooner without gain |
+| **DINOv3 (frozen) + Cross-Attention** | 86.7M | 1.07M | **0.8375 ± 0.0019** | 3.5× smaller total backbone; strong compact finalist |
 
-**Why aggregator choice matches backbone pretraining:** On `50%` of the training set (3 seeds), pairing frozen **DINOv3** with patch-token **Cross-Attention** achieved **`0.8145`** macro PR-AUC vs. **`0.7223`** with CLS-token **CLAM-MB** (**`+0.092`** overall, **`+0.188`** on `Flower_Budding`), confirming that DINOv3's dense patch tokens carry critical fine-grained phenology cues (like small flower buds) that its CLS token discards.
+**Aggregator × pretraining ablation (`val`, 50% train, 3 seeds):** Pairing frozen **DINOv3** with patch-token **Cross-Attention** reached **0.8145** macro PR-AUC vs. **0.7223** with CLS-token **CLAM-MB** (**+0.092** overall, **+0.188** on `Flower_Budding`), indicating that DINOv3's spatial patch tokens preserve fine-grained cues (like small flower buds) that its CLS token discards.
 
 ![Backbone and Architecture Comparison](figs/pr_auc_opt2a_backbone_arch_comparison.png)
+
+![BioCLIP 2 Unfreezing Depth Sweep](figs/pr_auc_opt2b_bioclip2_unfreezing_sweep.png)
 
 ---
 
 ## 4. Dataset Split Card & Leakage Verification
 
-Generated directly from `datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb` (`dataset.all_splits` + `dataset.photo_observations`, pre-reconciliation; 31 unavailable photos across all 8 splits were dropped during download reconciliation, yielding `173,675` reconciled photos).
+Generated from `datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb` (`dataset.all_splits` + `dataset.photo_observations`, pre-reconciliation; 31 unavailable photos across all 8 splits were dropped during download reconciliation, yielding 173,675 unique reconciled photos).
 
 | Split | Obs | Photos | Photos/Obs | Observers | Species | L3 Ecoregions | Flowering % | Fruiting % | Budding % |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -152,5 +154,16 @@ Generated directly from `datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb` (`datas
 | `test_geo_4` | **0** | 562 | 8 |
 | `test_species` | 1,379 | **0** | 8 |
 
-- `val`, `test`, and all four geographic OOD splits (`test_geo_1`–`test_geo_4`) have **strictly 0 shared observers** with `train`.
-- `test_species` has **strictly 0 shared species** with `train` (87 completely unseen plant species from the same geographic footprint).
+- `val`, `test`, and all four geographic OOD splits (`test_geo_1`–`test_geo_4`) have **0 shared observers** with `train`.
+- `test_species` has **0 shared species** with `train` (87 sampled species from 26 held-out genera / 97 excluded species within the `< 400 km` core footprint; see [docs/dataset.md](dataset.md)).
+
+---
+
+## Reproducibility
+
+All summary CSVs in [`results/`](../results/) and figures in [`docs/figs/`](figs/) are generated from `data/model_evaluations.duckdb`, `data/eval_predictions/*.parquet`, and `datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb` via [`notebooks/metrics/`](../notebooks/metrics/):
+
+- [`backbone_comparisons.ipynb`](../notebooks/metrics/backbone_comparisons.ipynb): `val` backbone × aggregator & unfreezing sweep plots.
+- [`within_species_pr_auc.ipynb`](../notebooks/metrics/within_species_pr_auc.ipynb) & [`per_class_breakdown.ipynb`](../notebooks/metrics/per_class_breakdown.ipynb): pooled + within-species tables (`results/pr_*.csv`) and per-class heatmap.
+- [`recordedBy_bootstrap.ipynb`](../notebooks/metrics/recordedBy_bootstrap.ipynb): paired observer-cluster bootstrap CIs (`boot.results`, `results/bootstrap_macro_ci.csv`).
+- [`fig1_ood_results.ipynb`](../notebooks/metrics/fig1_ood_results.ipynb): Figure 1 (`docs/figs/ood_generalization_and_delta.png`).

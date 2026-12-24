@@ -40,7 +40,7 @@ Preprocessing lives inside the artifact, so a caller only provides image paths. 
 
 Predictions go into DuckDB, following the same raw and staged pattern as the rest of the data layer. The serving schema is separate from the training one on purpose, so serving can be deployed without any training data.
 
-Draft tables: observations, photos, models (name, version, thresholds), predictions, and attention weights.
+Core serving tables: observations, photos, models (name, version, thresholds), predictions, and attention weights.
 
 Predictions and attention weights use composite primary keys, `(observation_id, model_id)` and `(observation_id, model_id, class_name)`, instead of a surrogate ID. Re-running a model on an observation overwrites in place via `ON CONFLICT ... DO UPDATE`, so reruns don't pile up duplicates.
 
