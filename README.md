@@ -3,6 +3,7 @@
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![License: MIT](https://img.shields.io/badge/Code%20License-MIT-green.svg)](LICENSE)
+
 <!-- Uncomment once #6 is live:
 [![Hugging Face Space](https://img.shields.io/badge/%F0%9F%A4%97%20Live%20Demo-HF%20Space-FFD21E)](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv)
 -->
@@ -111,7 +112,7 @@ pip install -e .
 # full training, tuning, and evaluation stack
 pip install -e ".[train]"
 
-# or full dev stack (adds pytest, ruff, cleanlab, dvc, jupyterlab)
+# or full dev stack (adds pytest, ruff, cleanlab, jupyterlab)
 pip install -e ".[dev]"
 ```
 

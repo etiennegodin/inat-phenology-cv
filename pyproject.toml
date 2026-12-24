@@ -49,7 +49,6 @@ dev = [
     "pytest-cov",
     "pytest-dependency",
     "ruff",
-    "dvc",
     "jupyterlab",
     "pre-commit",
     "ipykernel",

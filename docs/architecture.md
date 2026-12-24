@@ -6,19 +6,19 @@ The system keeps model construction, experiment control and data operations apar
 
 Everything in the main package lives under `src/plant_pheno/`, paired with the [`inat_dataset_tools`](../external/inat_dataset_tools/README.md) submodule for iNaturalist API/photo acquisition and DuckDB SQL pipelines:
 
-| Module | Responsibility |
-|---|---|
-| `cli.py` | `torch_pipe` entry point |
-| `cache/` | Sharded 2-byte memmap embedding cache (`schema.py`, `writer.py`, `main.py`, `helpers.py`, `utils.py`, `constants.py`) |
-| `config/` | Hydra composition, registry-backed choices, search spaces, runtime and system resolution |
-| `core/` | Backbone integration, MIL & cross-attention models, device handling, checkpoint reloading, MLflow pyfunc wrapper |
-| `train/` | Uncached & `CachedEmbeddingDataset` datasets, batch sampler, dataloader, workflow and runner, metrics, flow control, profiling |
-| `tune/` | Optuna objective and study resume utilities |
-| `inference/` | Photo sync (via `inat_dataset_tools`), record validation, predictor, scoring pipeline |
-| `data/` | DuckDB/Parquet access, evaluation DB, checkpoint persistence, GBIF split manifest/export/reconciliation (`gbif_dataset.py`) |
-| `infra/` | Logging, seeding, MLflow helpers & SOCKS patch |
-| `utils/` | Shared tensor, path, and git utilities |
-| `evaluation.py`, `cleanlab.py`, `review.py`, `register.py`, `status.py`, `test.py` | Command implementations behind the CLI |
+| Module                                                                  | Responsibility                                                                                                                 |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `cli.py`                                                                | `torch_pipe` entry point                                                                                                       |
+| `cache/`                                                                | Sharded 2-byte memmap embedding cache (`schema.py`, `writer.py`, `main.py`, `helpers.py`, `utils.py`, `constants.py`)          |
+| `config/`                                                               | Hydra composition, registry-backed choices, search spaces, runtime and system resolution                                       |
+| `core/`                                                                 | Backbone integration, MIL & cross-attention models, device handling, checkpoint reloading, MLflow pyfunc wrapper               |
+| `train/`                                                                | Uncached & `CachedEmbeddingDataset` datasets, batch sampler, dataloader, workflow and runner, metrics, flow control, profiling |
+| `tune/`                                                                 | Optuna objective and study resume utilities                                                                                    |
+| `inference/`                                                            | Photo sync (via `inat_dataset_tools`), record validation, predictor, scoring pipeline                                          |
+| `data/`                                                                 | DuckDB/Parquet access, evaluation DB, checkpoint persistence, GBIF split manifest/export/reconciliation (`gbif_dataset.py`)    |
+| `infra/`                                                                | Logging, seeding, MLflow helpers & SOCKS patch                                                                                 |
+| `utils/`                                                                | Shared tensor, path, and git utilities                                                                                         |
+| `evaluation.py`, `cleanlab.py`, `review.py`, `register.py`, `status.py` | Command implementations behind the CLI                                                                                         |
 
 Top-level repository directories outside `src/plant_pheno/`:
 
@@ -72,7 +72,7 @@ A `HardwareProfile` reads the machine's resources for image-RAM preloading (`Unc
 
 ## Data layer
 
-Dataset preparation uses `inat_dataset_tools` (`sql_pipeline` and `ingest`) with ordered DuckDB SQL scripts (`queries/gbif/`) in a raw → staged → features pattern, followed by deterministic split-manifest freezing and reconciled Parquet exports (`plant_pheno.data.gbif_dataset`). Training and evaluation read the exported Parquet splits (`train`, `val`, `test`, `test_geo_1`–`test_geo_4`, `test_species`), while `evaluation.py` logs aggregate metrics to `data/model_evaluations.duckdb` and per-observation logits/probabilities to `data/eval_predictions/` for downstream bootstrap and calibration analysis. Serving databases remain separate from training data. Label corrections are stored as an overlay keyed by observation ID rather than in-place edits.
+Dataset preparation uses `inat_dataset_tools` (`sql_pipeline` and `ingest`) with ordered DuckDB SQL scripts (`queries/gbif/`) in a raw → staged → features pattern, followed by deterministic split-manifest freezing and reconciled Parquet exports (`plant_pheno.data.gbif_dataset`). Training and evaluation read the exported Parquet splits (`train`, `val`, `test_geo_1`–`test_geo_4`, `test_species`), while `evaluation.py` logs aggregate metrics to `data/model_evaluations.duckdb` and per-observation logits/probabilities to `data/eval_predictions/` for downstream bootstrap and calibration analysis. Serving databases remain separate from training data. Label corrections are stored as an overlay keyed by observation ID rather than in-place edits.
 
 ## Separation of concerns
 
