@@ -52,6 +52,8 @@ Predictions and attention weights use composite primary keys, `(observation_id, 
 
 ## Status
 
-Inference was finished before the tuning and unfreezing work: the registered model takes an iNaturalist URL through a command and returns a prediction. The database side is still being shaped.
+CLI inference works end to end: a registered model takes an iNaturalist URL and returns per-class phenology predictions and attention weights.
 
-**Next:** hosting it. Wrapping the pipeline in a small API server is the likely route, but I haven't decided yet. I'm also open to keeping it as a command-line tool if a hosted service doesn't earn its complexity.
+**Next:**
+- Post-hoc probability calibration (Platt scaling) and locked `val` per-class operating thresholds (Issue `#5`), persisted alongside the model artifact.
+- Hosting an interactive FastAPI/Uvicorn demo on Hugging Face Spaces (WIP on the `webapp` branch, Issue `#6`).

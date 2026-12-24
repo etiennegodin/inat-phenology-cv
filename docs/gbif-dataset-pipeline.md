@@ -34,24 +34,27 @@ inat-tools ingest  \
 python -m plant_pheno.data.gbif_dataset reconcile \
   --snapshot-dir <snapshot_path-from-export> \
   --photos-dir datasets/gbif_cv_pheno/photos/train \
+  --photos-dir datasets/gbif_cv_pheno/photos/tests \
   --output-dir datasets/gbif_cv_pheno/exports \
   --version v1
 ```
 
 ```bash
-/home/etienne/miniconda3/envs/inat_cv/bin/python scripts/package_and_upload_hf.py \
+python scripts/package_and_upload_hf.py \
   --dataset v1 \
   --v1-export-dir <snapshot_path-from-reconcile>
 ```
 
 ```bash
-/home/etienne/miniconda3/envs/inat_cv/bin/python scripts/package_and_upload_hf.py --dataset smoke_300
+python scripts/package_and_upload_hf.py --dataset smoke_300
 ```
 
 Reconciliation writes a new immutable snapshot; use the returned `snapshot_path`
-with `--v1-export-dir`. It keeps photo rows backed by `.jpg` or `.jpeg` files,
-drops observations with no remaining core photos, and copies challenge exports
-unchanged. The parent export and photo tar files are not modified.
+with `--v1-export-dir`. It reconciles all 8 splits (`train`, `val`, `test`,
+`test_geo_1`–`test_geo_4`, `test_species`) across repeatable `--photos-dir`
+directories, keeping photo rows backed by `.jpg` or `.jpeg` files and dropping
+observations with no remaining photos. The parent export and existing photo tar
+files are not modified.
 
 
 
@@ -76,11 +79,11 @@ property is recorded rather than silently changed.
 ### Export
 
 Each export run creates a new immutable directory under
-`datasets/gbif_cv_pheno/exports/v1/`. `train.parquet`, `val.parquet`, and
-`test.parquet` are photo-observation-grain files with `observation_id`,
-`photo_id`, `label`, and `split`; challenge files are observation-grain and
-contain `observation_id`, `label`, and `split`. The adjacent `manifest.json`
-records checksums, row counts, split provenance, and photo-link counts.
+`datasets/gbif_cv_pheno/exports/v1/`. All 8 splits (`train`, `val`, `test`,
+`test_geo_1`–`test_geo_4`, and `test_species`) are exported at unified
+photo-observation grain (`observation_id`, `photo_id`, `label`, `split`). The
+adjacent `manifest.json` records checksums, row counts, split provenance, and
+photo-link counts.
 
 Export
 verification compares every Parquet row against its working-database query.
@@ -123,55 +126,19 @@ to 300 observations, 240 debug train, 30 debug validation, and 30 debug test;
 edit `params` in `configs/gbif_smoke_300.yaml` to change those numbers.
 
 
-# Freeze and build v1
-
-Run commands from the repository root in the `inat_cv` environment. Confirm
-that the raw GBIF DuckDB and ecoregion shapefile paths in
-`configs/gbif_dataset_v1.yaml` match the local data.
-
-```bash
-python -m plant_pheno.data.gbif_dataset freeze \
-  --db datasets/gbif_cv_pheno/gbif_cv_pheno_staged.duckdb \
-  --manifest manifests/gbif_cv_pheno_v1_splits.parquet \
-  --source-id gbif-cv-pheno-v1
-
-inat-tools sql run --config configs/gbif_dataset_v1.yaml
-
-python -m plant_pheno.data.gbif_dataset export \
-  --db datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb \
-  --manifest manifests/gbif_cv_pheno_v1_splits.parquet \
-  --output-dir datasets/gbif_cv_pheno/exports \
-  --version v1 \
-  --source-id gbif-cv-pheno-v1
-
-# Create photo queue for ingestion
-inat-tools sql features --config configs/gbif_photo_queue_v1.yaml
-
-# Ingest missing photos
-inat-tools ingest \
-  --project-dir . \
-  --config configs/ingest_photos_train_config.yaml \
-  photos
-
-# Reconcile the export to the files now on disk. Use the export command's
-# returned snapshot_path as --snapshot-dir.
-python -m plant_pheno.data.gbif_dataset reconcile \
-  --snapshot-dir <snapshot_path-from-export> \
-  --photos-dir datasets/gbif_cv_pheno/photos/train \
-  --output-dir datasets/gbif_cv_pheno/exports \
-  --version v1
-```
-
-
 ## Notes
 
 The GBIF build uses `inat-tools sql` for ordered SQL staging and keeps the
-downloaded-photo ledger in `datasets/gbif_cv_pheno/train_photos.duckdb`.
+downloaded-photo ledgers in `datasets/gbif_cv_pheno/train_photos.duckdb` (core
+splits) and `datasets/gbif_cv_pheno/test_photos.duckdb` (OOD challenge splits).
+To freeze an existing staged DB into a manifest instead of generating from
+scratch, substitute `python -m plant_pheno.data.gbif_dataset freeze` in place
+of `generate` in the workflow above.
 
-The YAML `schema`section lists namespace SQL files that the runner applies before loading macros
-or executing each raw/stage/features stage. Keep GBIF namespaces in
-[00_namespaces.sql](../queries/gbif/schema/00_namespaces.sql) as the central,
-ordered schema declaration.
+The YAML `schema` section lists namespace SQL files that the runner applies
+before loading macros or executing each raw/stage/features stage. Keep GBIF
+namespaces in [00_namespaces.sql](../queries/gbif/schema/00_namespaces.sql) as
+the central, ordered schema declaration.
 
 Since GBIF macros reference tables created during
 staging, `macros/main.sql` is an explicit stage step after `staging/02_main`,

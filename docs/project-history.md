@@ -20,20 +20,17 @@ The project began as an enrichment step for a companion project, [inat-obs-score
 | **v0.14** Optuna setup | Shared optuna db setup, accessible from colab. Resumeable studies from named runs. Reloads parent run config and search space | Persistent studies |
 | **v0.15** GBIF v1 dataset & `inat_dataset_tools` | Decoupled `inat_client` & generic DuckDB SQL pipeline into `inat_dataset_tools`; built deterministic observer-disjoint `StratifiedGroupKFold` GBIF v1 manifest, challenge hold-outs (`test_geo_1`–`4`, `test_species`), reconciled Parquet exports, and HF packaging | Reproducible, leakage-free evaluation and out-of-distribution testing |
 | **v0.16** Sharded memmap cache & checkpoint reload | Overhauled `plant_pheno.cache` to byte-bounded 2-byte (`bfloat16`/`float16`) memmap shards with crash-resumable `index.parquet`, split-aware multi-view caching, re-keying helper, and `model.backbone_checkpoint_path` + `warm_start_head` | Decouple disk layout from batch size, eliminate full-RAM token loads, and reuse fine-tuned backbones |
-| **v0.17** Per-taxon metrics & label audit *(in progress / planned)* | Planned per-taxon `pr_auc_excess` with Bayesian taxonomic hierarchy fallback instead of full-group metrics; group-aware Cleanlab k-fold audit on v1 | Measure phenology beyond species priors and audit training labels cleanly |
-| **v0.18** Tuning *(planned)* | Optuna search, two-stage design | Stop hand-tuning. Final knowledge extraction |
-| **v0.19** Evaluation *(planned)* | Evaluation on held-out test and challenge sets, reports | Final results and reports |
-| **v0.20** Calibration *(planned)* | Calibrated output logits | Interpretable outputs |
-| **v0.21** API design *(planned)* | API entrypoint design, POST annotation results on iNaturalist from evaluated observations | Product deployment |
-| **v1.0** Release *(planned)* |  |  |
-
-<!-- TODO: version numbers from v0.9 on are my guess. Adjust them to match your own roadmap. -->
+| **v0.17** Backbone × aggregator benchmark | Controlled 3-seed `val` grid across BioCLIP 2 (`cache_to_layer=1,2`) and DINOv3 (frozen, Cross-Attention vs. CLAM-MB); fixed `MaxImagesBatchSampler` per-epoch reseeding | Select winning backbones and verify patch cross-attention (`+0.092` over CLAM-MB on DINOv3) |
+| **v0.18** Unified OOD exports & `evaluation.py` | Unified `photo_observation`-grain OOD exports (`173,675` reconciled photos across all 8 splits), single-split `eval` CLI with per-observation prediction Parquet + DuckDB logging | Clean, reproducible OOD evaluation across `test`, `test_geo_1`–`4`, and `test_species` |
+| **v0.19** No-pixel baselines, within-species & cluster bootstrap | 3-rung no-pixel baseline ladder (Global, Bayesian taxonomic-backoff Species Prior, Metadata GBM), within-species `pr_norm_excess`, paired observer-cluster bootstrap 95% CIs, and final benchmark report (`docs/results.md`) | Prove visual phenology skill beyond metadata/species priors with rigorous uncertainty estimates |
+| **v0.20** Calibration *(next — Issue `#5`)* | Post-hoc Platt scaling and locked `val` per-class operating thresholds | Calibrated probabilities and leak-free fixed-threshold F1 |
+| **v0.21** Webapp & HF Spaces *(next — Issue `#6`)* | FastAPI/Uvicorn interactive demo hosted on Hugging Face Spaces (`webapp` branch) | Live portfolio demo for scoring any iNaturalist observation URL |
+| **v2.0** Future directions *(backlog — Issues `#9`–`#11`)* | Commercial-safe `CC0`/`CC-BY` dataset without Québec filter, non-North-America floristic OOD stress test, qualitative attention gallery & distillation | Broader generalization, permissive licensing, and faster inference |
 
 ## Where it's going
 
-- Implement per-taxon `pr_auc_excess` with Bayesian taxonomic hierarchy fallback
-- A controlled comparison of backbones and aggregation strategies on the frozen v1 splits
-- Run the group-aware Cleanlab audit and act on what it finds
-- A settled rule for when unfreezing fires, then the tuning rounds
-- Hosting inference, possibly behind a small API
-- Possibly publishing model weights on Hugging Face
+- Post-hoc Platt calibration and locked `val` thresholds (Issue `#5`)
+- Live FastAPI demo on Hugging Face Spaces (Issue `#6`)
+- Commercial-safe `v2` dataset (`CC0`/`CC-BY`, broader flora — Issue `#9`)
+- Non-North-America floristic OOD stress test (Issue `#10`)
+- Qualitative error analysis, CLAM-MB attention gallery, and distillation (Issue `#11`)

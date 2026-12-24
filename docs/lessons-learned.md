@@ -39,8 +39,15 @@ Early Colab L4 runs sat at ~9% GPU utilization on frozen heads and hit >80% VRAM
 
 Caching frozen `[CLS]` embeddings (`cache_to_layer=0`, ~200 MB) fits easily in RAM and is an unambiguous speedup. Caching full intermediate ViT-L token grids (`cache_to_layer=1`, 56 GB) was 3.5× larger than the raw JPEGs (16 GB) and exceeded the Colab instance's 53 GB host RAM. With random shuffling, Linux's page cache thrashed every epoch, producing an ON/OFF square wave in `nvtop` where the GPU waited ~4s between batches. Pushing `num_workers` from 4 to 8 made it *worse* by adding disk contention and shrinking the OS file cache with larger prefetch buffers. Streaming the 16 GB raw images instead fit cleanly in RAM and cost only ~30s more per epoch despite running all 24 ViT-L blocks — while unlocking live data augmentation for free. **Lesson:** measure the cache-vs-stream break-even directly; when an intermediate cache overflows host RAM, the remaining speed advantage over streaming compressed images can be surprisingly small (unless reads are made sequential by shard).
 
+## Seed your batch sampler per epoch, not once
+
+`MaxImagesBatchSampler` originally initialized `random.Random(self.seed)` inside `__iter__` without advancing an epoch counter, so every epoch replayed the exact same batch order. Adding a deterministic `self._epoch` offset (`self.seed + self._epoch`) restored true per-epoch reshuffling while keeping runs reproducible. **Lesson:** write a unit test asserting that epoch 0 and epoch 1 yield different batch orders deterministically.
+
+## Measure what pixels add, not just raw PR-AUC
+
+Raw PR-AUC shifts with class prevalence across OOD splits, and strong scores on seen species can hide taxonomic shortcuts. Comparing vision models against a 3-rung no-pixel ladder (`Global` → Bayesian taxonomic-backoff `Species Prior` → `Metadata GBM`), computing **within-species `pr_norm_excess`**, and running **paired observer-cluster bootstrap CIs** revealed the real story: BioCLIP 2 and DINOv3 tie pooled on unseen species (`test_species`), yet BioCLIP 2 keeps a steady `+0.029` lead strictly *within* unseen species—pointing to cross-species score-offset calibration drift rather than weaker phenology perception.
+
 ## Still open
 
-- When should unfreezing fire, given that one class's label noise can distort an "all classes stale" rule?
-- How much do individual observation predictions agree across seeds? I only look at aggregate metrics now.
-- How much of Flower Budding's error is label ambiguity as opposed to model weakness?
+- How much of Flower Budding's remaining error is human label ambiguity vs. model weakness (tracked in Issue `#11`)?
+- How well do BioCLIP 2 vs. DINOv3 generalize outside North America on completely unfamiliar plant families (Issue `#10`)?

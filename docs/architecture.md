@@ -18,7 +18,7 @@ Everything in the main package lives under `src/plant_pheno/`, paired with the [
 | `data/` | DuckDB/Parquet access, evaluation DB, checkpoint persistence, GBIF split manifest/export/reconciliation (`gbif_dataset.py`) |
 | `infra/` | Logging, seeding, MLflow helpers & SOCKS patch |
 | `utils/` | Shared tensor, path, and git utilities |
-| `cleanlab.py`, `review.py`, `register.py`, `val.py`, `status.py`, `test.py` | Command implementations behind the CLI |
+| `evaluation.py`, `cleanlab.py`, `review.py`, `register.py`, `status.py`, `test.py` | Command implementations behind the CLI |
 
 ## Two install profiles
 
@@ -57,14 +57,14 @@ Because both aggregation strategies and several backbones sit behind config, the
 
 ## Hardware and caching
 
-A `HardwareProfile` reads the machine's resources for image-RAM preloading (`UncachedPhenologyDataset` vs `CacheDatasetdPhenologyDataset`), while `plant_pheno.cache` handles precomputed backbone embedding caching (`CachedEmbeddingDataset`):
+A `HardwareProfile` reads the machine's resources for image-RAM preloading (`UncachedPhenologyDataset` vs `CachedPhenologyDataset`), while `plant_pheno.cache` handles precomputed backbone embedding caching (`CachedEmbeddingDataset`):
 
 - **Sharded 2-byte memmap layout (`memmap_v1`):** embeddings or intermediate tokens are stored as raw `uint16` (`bfloat16`/`float16`) in byte-bounded binary shards (`shard_00000.bin`, rolling over at `dataset.cache.shard_max_bytes`, default 2 GB) rather than per-batch `.pt` files, decoupling disk layout from training batch size and enabling random-access shuffling across shards.
 - **Crash-resumable indexing & deterministic cache keys:** `ShardedMemmapWriter` appends `(obs_id, view_idx, shard_id, row_offset, n_images)` to `index.jsonl`, compacts to `index.parquet`, and writes `manifest.json` keyed by a 16-char SHA-256 over schema version, backbone, weights hash, preprocessing signature, `cache_to_layer`, `cache_views`, `model_kind`, `dtype_name`, `dataset_name`, and split Parquet hashes.
 
 ## Data layer
 
-Dataset preparation uses `inat_dataset_tools` (`sql_pipeline` and `ingest`) with ordered DuckDB SQL scripts (`queries/gbif/`) in a raw → staged → features pattern, followed by deterministic split-manifest freezing and reconciled Parquet exports (`plant_pheno.data.gbif_dataset`). Training reads the exported Parquet splits (`train.parquet`, `val.parquet`, `test.parquet`), while serving and evaluation databases remain separate DuckDB stores so serving deploys without training data. Label corrections are stored as an overlay keyed by observation ID rather than in-place edits.
+Dataset preparation uses `inat_dataset_tools` (`sql_pipeline` and `ingest`) with ordered DuckDB SQL scripts (`queries/gbif/`) in a raw → staged → features pattern, followed by deterministic split-manifest freezing and reconciled Parquet exports (`plant_pheno.data.gbif_dataset`). Training and evaluation read the exported Parquet splits (`train`, `val`, `test`, `test_geo_1`–`test_geo_4`, `test_species`), while `evaluation.py` logs aggregate metrics to `data/model_evaluations.duckdb` and per-observation logits/probabilities to `data/eval_predictions/` for downstream bootstrap and calibration analysis. Serving databases remain separate from training data. Label corrections are stored as an overlay keyed by observation ID rather than in-place edits.
 
 ## Separation of concerns
 
