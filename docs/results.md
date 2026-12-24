@@ -23,7 +23,7 @@ A random (global-prior) classifier scores `0.0`, and a perfect classifier scores
 To verify that visual models learn genuine phenological signal rather than species priors or seasonal/geographic shortcuts, we compare both vision finalists (3-seed mean) against three increasingly strong **no-pixel** baselines trained strictly on `train`:
 
 1. **Global Prior (`baseline_global`):** constant training-set prevalence per class.
-2. **Species Prior (`baseline_species`):** empirical Bayes hierarchical taxonomic backoff (`species → genus → family → order → class → global`).
+2. **Species Prior (`baseline_species`):** empirical Bayes hierarchical taxonomic backoff (`species → genus → family → order → class → global`, see [`queries/gbif/baselines/species.sql`](../queries/gbif/baselines/species.sql)), shrinking sparse taxon counts toward parent-rank priors.
 3. **Metadata GBM (`baseline_gbm`):** LightGBM trained on day-of-year, coordinates, ecoregions, and taxonomy (no pixels).
 
 We report both **Pooled** performance and **Within-Species** performance (average metric computed *inside* each species with sufficient positive and negative support, where any species-level prior scores `0.0` by construction).

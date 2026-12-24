@@ -32,11 +32,7 @@ _\*Constant-per-species baselines have zero within-species discrimination by con
 
 ---
 
-## Motivation & Problem
-
-I come from VFX, where I spent 8+ years as a lookdev and lighting TD, and I'm transitioning into computer science with a focus on machine learning and computer vision. I built this project end to end to understand how real vision systems come together—not just training a model, but designing leak-free splits, debugging metrics, managing compute budgets, and shipping inference.
-
-It started as a frozen ResNet-50 binary classifier on 736 photos to enrich [inat-obs-scorer](https://github.com/etiennegodin/inat-obs-scorer), and evolved through multi-photo bags, attention pooling, multi-label targets, sharded embedding caching, and OOD benchmarking. See [docs/project-history.md](docs/project-history.md) and [docs/lessons-learned.md](docs/lessons-learned.md) for the full arc.
+## The Problem
 
 Plant phenology tracks life-cycle events such as flowering and fruiting. On iNaturalist:
 
@@ -44,11 +40,17 @@ Plant phenology tracks life-cycle events such as flowering and fruiting. On iNat
 - Phenophases co-occur, making the task **multi-label** (**Flowering**, **Fruiting**, **Flower Budding**).
 - Labels are volunteer-contributed (`reproductiveCondition` via GBIF), introducing real-world label noise and annotator selection bias.
 
+## Motivation
+
+I come from VFX, where I spent 8+ years as a lookdev and lighting TD, and I'm transitioning into computer science with a focus on machine learning and computer vision. I built this project end to end to understand how real vision systems come together—not just training a model, but designing leak-free splits, debugging metrics, managing compute budgets, and shipping inference.
+
+It started as a frozen ResNet-50 binary classifier on 736 photos to enrich [inat-obs-scorer](https://github.com/etiennegodin/inat-obs-scorer), and evolved through multi-photo bags, attention pooling, multi-label targets, sharded embedding caching, and OOD benchmarking. See [docs/project-history.md](docs/project-history.md) and [docs/lessons-learned.md](docs/lessons-learned.md) for the full arc.
+
 ---
 
 ## Dataset (`gbif_cv_pheno_v1`)
 
-Built from [iNaturalist Research-grade Observations](https://doi.org/10.15468/ab3s5x) via GBIF ([0000707-261110092616502](https://www.gbif.org/occurrence/download/0000707-261110092616502)) across northeastern North America, filtered to plant species observed in Québec. Core splits (`train`, `val`, `test`) and four geographic OOD rings (`test_geo_1`–`test_geo_4`) are **strictly observer-disjoint (`0` shared `recordedBy` with `train`)**, while `test_species` holds out **87 completely unseen species (`0` shared `speciesKey` with `train`)**.
+Built from [iNaturalist Research-grade Observations](https://doi.org/10.15468/ab3s5x) via GBIF ([0000707-261110092616502](https://www.gbif.org/occurrence/download/0000707-261110092616502)) across northeastern North America, filtered to plant species observed in Québec. Core splits (`train`, `val`, `test`) and four geographic OOD rings (`test_geo_1`–`test_geo_4`) are **strictly observer-disjoint (`0` shared `recordedBy` with `train`)**, while `test_species` holds out **87 completely unseen species (`0` shared `speciesKey` with `train`)**. Observer caps and `7,300`-observation test split sizes were sized empirically using the Kish design effect (`DEFF`) to bound cluster-adjusted standard error (see [docs/dataset.md](docs/dataset.md)).
 
 <details>
 <summary><strong>Dataset Split Card & Overlap Verification</strong></summary>
@@ -122,7 +124,7 @@ torch_pipe command=predict \
 
 ```bash
 torch_pipe command=cache model.backbone=bioclip2 dataset.cache.enable=true
-torch_pipe command=train
+torch_pipe command=train model.backbone=bioclip2 dataset.cache.enable=true
 torch_pipe command=eval eval.model_name=cv_pheno_bioclip2 eval.split=test_species
 torch_pipe command=tune tune.search_space=coarse
 
@@ -195,12 +197,13 @@ docs/                 # full results report, architecture, dataset, and engineer
 
 - Post-hoc probability calibration (Platt scaling) and locked `val` per-class operating thresholds (Issue `#5`)
 - Live interactive FastAPI demo on Hugging Face Spaces (WIP on `webapp` branch, Issue `#6`)
-- Optional future work: qualitative error & attention-map gallery, knowledge distillation to a smaller inference backbone
+- Future / `v2` directions: commercial-safe `CC0`/`CC-BY` dataset without the Québec species filter, non-North-America floristic OOD stress test, qualitative attention-map gallery, and distillation to a smaller inference backbone
 
 ## Limitations
 
 - Labels are volunteer-contributed iNaturalist annotations via GBIF (`reproductiveCondition`) and carry human-level ambiguity, especially for `Flower_Budding`.
 - Observations are scoped to northeastern North America (filtered to Québec plant species); generalization outside this floristic region is untested.
+- **Data licensing:** `91.6%` of v1 observations carry `CC-BY-NC-4.0` licenses (`4.7%` `CC-BY-4.0`, `3.7%` `CC0-1.0`). Raw photos and v1 weights are therefore restricted to non-commercial research/portfolio use and are not redistributed publicly; a commercial-safe `v2` would filter to `CC0`/`CC-BY` only across a broader geographic scope.
 - Raw probabilities are currently uncalibrated (trained with `pos_weight`); post-hoc calibration and locked `val` thresholds are queued in Issue `#5`.
 
 ## Built With
@@ -216,7 +219,7 @@ PyTorch, `timm`, `open_clip`, Hydra, MLflow, Optuna, LightGBM, Cleanlab, DuckDB,
 
 ## License
 
-Code is released under the [MIT License](LICENSE). Datasets and pretrained weights carry their own respective licenses.
+Code is released under the [MIT License](LICENSE). Source iNaturalist photos (`91.6%` `CC-BY-NC-4.0`) and pretrained backbones (BioCLIP 2, DINOv3) carry their own respective licenses; raw photos and v1 weights are not redistributed publicly and are intended for non-commercial research and portfolio demonstration only.
 
 ## Author
 
