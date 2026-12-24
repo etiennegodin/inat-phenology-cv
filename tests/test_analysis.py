@@ -189,12 +189,10 @@ def test_resolve_report_paths_rebase_colab_paths():
             "fn": [],
         }
     }
-    resolved = resolve_report_paths(
-        report, image_dir="/home/etienne/projects/inat-phenology-cv/data/images"
-    )
+    resolved = resolve_report_paths(report, image_dir="/data/images")
     assert resolved["Flowering"]["fp"][0]["paths"] == [
-        "/home/etienne/projects/inat-phenology-cv/data/images/10001.jpg",
-        "/home/etienne/projects/inat-phenology-cv/data/images/10002.jpg",
+        "/data/images/10001.jpg",
+        "/data/images/10002.jpg",
     ]
 
 

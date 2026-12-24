@@ -7,7 +7,7 @@ torch_pipe --cfg job
 torch_pipe command=cache model.backbone=bioclip dataset.cache.enable=true
 torch_pipe command=train model.backbone=dinov3_vitb16 train.epochs=20
 torch_pipe command=tune tune.search_space=coarse tune.n_trials=20
-torch_pipe command=val val.model_name=cv_inat val.model_version=1
+torch_pipe command=eval eval.model_name=cv_pheno_bioclip2 eval.split=test_species
 torch_pipe command=cleanlab env=colab
 torch_pipe command=options
 torch_pipe -m command=train architecture=mil_pooling,cross_attention
@@ -19,7 +19,7 @@ torch_pipe train.progressive_unfreezing.enabled=true train.progressive_unfreezin
 `command=options` lists Hydra groups and registry-backed choices, including
 backbones (`bioclip`, `bioclip2`, `dinov3`, `dinov3_vitb16`, `efficientnet`),
 architectures (`mil_pooling`, `cross_attention`), commands (`cache`, `cleanlab`,
-`list`, `options`, `predict`, `status`, `test`, `train`, `tune`, `val`),
+`eval`, `list`, `options`, `predict`, `status`, `train`, `tune`),
 experiments (`baseline`, `cache_test`, `smoke_test`, `unfreeze`), Optuna search
 spaces, samplers, and pruners. Registry choices are validated before command
 dispatch, so unsupported values fail early. Hydra group choices such as `env`,
@@ -66,9 +66,6 @@ from a `cache_to_layer=1` checkpoint, or a `cache_to_layer=0` run from a
 head-only checkpoint—it automatically reuses the existing base cache without
 recaching; otherwise it hashes only the modified prefix tensors so changes to
 tail blocks, head weights, or optimizer state do not bust the prefix cache.
-
-Non-DINOv3 caches created with older weights-hash keys can be migrated in place
-without recomputing embeddings via `scripts/rekey_cached_embeddings.py`.
 
 Standalone GBIF dataset preparation and photo-ingestion configs (`configs/gbif_*.yaml`,
 `configs/ingest_photos_*.yaml`) are consumed by `inat-tools` (`inat_dataset_tools`),

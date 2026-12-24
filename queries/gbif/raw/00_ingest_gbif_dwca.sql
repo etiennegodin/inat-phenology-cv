@@ -1,8 +1,8 @@
 SET memory_limit = '8GB';
-SET temp_directory = '/home/etienne/duckdb_tmp';
+SET temp_directory = '/tmp/duckdb_tmp';
 
 CREATE OR REPLACE TABLE main.occurrence AS
-SELECT * FROM read_csv('/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/dwca/occurrence.txt',
+SELECT * FROM read_csv('datasets/gbif_cv_pheno/dwca/occurrence.txt',
                        delim = '\t',
                        header = true,
                        quote = '',
@@ -12,7 +12,7 @@ SELECT * FROM read_csv('/home/etienne/projects/inat-phenology-cv/datasets/gbif_c
 
 -- Extension rows link to the core through coreid
 CREATE OR REPLACE TABLE main.multimedia AS
-SELECT * FROM read_csv('/home/etienne/projects/inat-phenology-cv/datasets/gbif_cv_pheno/dwca/multimedia.txt',
+SELECT * FROM read_csv('datasets/gbif_cv_pheno/dwca/multimedia.txt',
                        delim = '\t',
                        header = true,
                        quote = '',

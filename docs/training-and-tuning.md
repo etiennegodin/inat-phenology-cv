@@ -17,7 +17,7 @@ torch_pipe experiment=unfreeze                                         # named p
 torch_pipe experiment=cache_test
 ```
 
-Other commands (`cleanlab`, `eval`, `list`, `options`, `predict`, `status`, `test`) are listed in `configs/command/`. Experiment presets (`baseline`, `cache_test`, `smoke_test`, `unfreeze`) live in `configs/experiment/`.
+Other commands (`cleanlab`, `eval`, `list`, `options`, `predict`, `status`) are listed in `configs/command/`. Experiment presets (`baseline`, `cache_test`, `smoke_test`, `unfreeze`) live in `configs/experiment/`.
 
 ## Training loop
 
@@ -34,7 +34,7 @@ Set `dataset.cache.enable=true` to cache backbone features before training (or r
 
 - **Partial token caching (`dataset.cache.cache_to_layer=k`):** leaves the final `k` transformer blocks out of the cache so those blocks run on cached intermediate tokens during training (`model_kind="tokens"`). For a 12-block backbone, `cache_to_layer=1` caches the state after blocks 1–11 and runs block 12 followed by the configured MIL or cross-attention head. For non-progressive cached runs, `to_layer` from the cache manifest is the single source of truth and all `to_layer` uncached tail blocks are automatically unfrozen. When `train.progressive_unfreezing.enabled=true`, `train.progressive_unfreezing.starting_block` (default `0`, must be `<= cache_to_layer`) controls how many tail blocks start unfrozen before progressive stages kick in. Uncached runs (`dataset.cache.enable=false`) without progressive unfreezing start with the backbone frozen. With `cache_to_layer=0`, the full backbone output is cached (`"cls"` or `"patches"`) and training is head-only. Partial token caching is supported for BioCLIP, BioCLIP 2, and DINOv3 transformer backbones; EfficientNet supports only full-depth caching.
 - **Split-aware multi-view caching (`dataset.cache.cache_views`):** `val` and `test` splits always use deterministic `val_transform` (1 view). When `cache_views > 1`, `train` caches multiple augmented views via `train_transform` and samples randomly among them during training.
-- **Cache invalidation & re-keying:** `cache_key` hashes schema version, backbone, weights hash, preprocessing signature, `to_layer`, `views`, `model_kind`, `dtype_name`, `dataset.name`, and split Parquet hashes (independent of `test` subsampling). If a cache-format validation error is reported, set `dataset.cache.force_recache=true` and rerun. Non-DINOv3 caches built under older weights-hash schemes can be migrated in place without recomputing embeddings using `scripts/rekey_cached_embeddings.py`.
+- **Cache invalidation:** `cache_key` hashes schema version, backbone, weights hash, preprocessing signature, `to_layer`, `views`, `model_kind`, `dtype_name`, `dataset.name`, and split Parquet hashes (independent of `test` subsampling). If a cache-format validation error is reported, set `dataset.cache.force_recache=true` and rerun.
 
 ### Reusing a tuned backbone from a checkpoint
 

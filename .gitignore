@@ -223,7 +223,6 @@ outputs/
 *.db
 *.sh
 *.zip
-.env
 notes/
 AGENTS.md
 .aider*
@@ -232,7 +231,3 @@ _*.py
 _*.sql
 
 notebooks/_local/
-!colab_ssh.sh
-
-.prettierrc
-.prettierignore

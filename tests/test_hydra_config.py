@@ -24,7 +24,7 @@ def test_default_config_uses_local_mil_pooling() -> None:
     cfg = compose_config()
 
     assert cfg.env_name == "local"
-    assert cfg.paths.root == "/home/etienne/projects/inat-phenology-cv"
+    assert cfg.paths.root == "."
     assert cfg.model.architecture == "mil_pooling"
     assert cfg.command == "train"
 
