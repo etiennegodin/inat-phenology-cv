@@ -233,3 +233,6 @@ _*.sql
 
 notebooks/_local/
 !colab_ssh.sh
+
+.prettierrc
+.prettierignore
