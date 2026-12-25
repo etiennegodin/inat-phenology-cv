@@ -17,7 +17,7 @@ torch_pipe experiment=unfreeze                                         # named p
 torch_pipe experiment=cache_test
 ```
 
-Other commands (`cleanlab`, `list`, `options`, `predict`, `status`, `test`, `val`) are listed in `configs/command/`. Experiment presets (`baseline`, `cache_test`, `smoke_test`, `unfreeze`) live in `configs/experiment/`.
+Other commands (`cleanlab`, `eval`, `list`, `options`, `predict`, `status`) are listed in `configs/command/`. Experiment presets (`baseline`, `cache_test`, `smoke_test`, `unfreeze`) live in `configs/experiment/`.
 
 ## Training loop
 
@@ -34,7 +34,7 @@ Set `dataset.cache.enable=true` to cache backbone features before training (or r
 
 - **Partial token caching (`dataset.cache.cache_to_layer=k`):** leaves the final `k` transformer blocks out of the cache so those blocks run on cached intermediate tokens during training (`model_kind="tokens"`). For a 12-block backbone, `cache_to_layer=1` caches the state after blocks 1–11 and runs block 12 followed by the configured MIL or cross-attention head. For non-progressive cached runs, `to_layer` from the cache manifest is the single source of truth and all `to_layer` uncached tail blocks are automatically unfrozen. When `train.progressive_unfreezing.enabled=true`, `train.progressive_unfreezing.starting_block` (default `0`, must be `<= cache_to_layer`) controls how many tail blocks start unfrozen before progressive stages kick in. Uncached runs (`dataset.cache.enable=false`) without progressive unfreezing start with the backbone frozen. With `cache_to_layer=0`, the full backbone output is cached (`"cls"` or `"patches"`) and training is head-only. Partial token caching is supported for BioCLIP, BioCLIP 2, and DINOv3 transformer backbones; EfficientNet supports only full-depth caching.
 - **Split-aware multi-view caching (`dataset.cache.cache_views`):** `val` and `test` splits always use deterministic `val_transform` (1 view). When `cache_views > 1`, `train` caches multiple augmented views via `train_transform` and samples randomly among them during training.
-- **Cache invalidation & re-keying:** `cache_key` hashes schema version, backbone, weights hash, preprocessing signature, `to_layer`, `views`, `model_kind`, `dtype_name`, `dataset.name`, and split Parquet hashes (independent of `test` subsampling). If a cache-format validation error is reported, set `dataset.cache.force_recache=true` and rerun. Non-DINOv3 caches built under older weights-hash schemes can be migrated in place without recomputing embeddings using `scripts/rekey_cached_embeddings.py`.
+- **Cache invalidation:** `cache_key` hashes schema version, backbone, weights hash, preprocessing signature, `to_layer`, `views`, `model_kind`, `dtype_name`, `dataset.name`, and split Parquet hashes (independent of `test` subsampling). If a cache-format validation error is reported, set `dataset.cache.force_recache=true` and rerun.
 
 ### Reusing a tuned backbone from a checkpoint
 
@@ -88,8 +88,8 @@ This is where I made my most useful mistake. My early stopping watched BCE loss,
 
 Now:
 
-- Early stopping and the tuning objective use discrimination metrics. Currently, training uses a normalized excess PR-AUC (`pr_norm_excess`), which measures how far PR-AUC sits above the overall split positive rate for that class, making classes with different positive rates comparable.
-- **Planned evaluation metric:** replace full-group prevalence normalization with **per-taxon `pr_auc_excess` using a Bayesian taxonomic hierarchy fallback** (backing off along species → genus → family → order → class → global prior when taxon support is sparse), so evaluation measures phenological skill above what taxonomy alone predicts rather than comparing against full-group prevalence.
+- Early stopping and the tuning objective use discrimination metrics: normalized excess PR-AUC (`pr_norm_excess`), which measures how far PR-AUC sits above the split positive rate for each class, making imbalanced classes comparable.
+- **No-pixel baselines & within-species evaluation:** to separate true visual phenology skill from taxonomic/seasonal priors, held-out evaluation compares vision models against a 3-rung no-pixel ladder (Global Prior, empirical Bayes taxonomic-backoff Species Prior, and Metadata GBM), alongside **within-species `pr_norm_excess`** and **paired observer-cluster bootstrap 95% CIs**. See [results.md](results.md).
 - Each class has its own staleness counter, and training stops only when every class has been stale for `patience` epochs. In other words, training continues as long as the worst-performing class is still improving.
 - A `min_delta` guard ignores improvements that are just noise. Its default should come from the observed distribution of epoch-to-epoch deltas, not from a guess.
 - The Optuna objective is `pr_norm_excess_macro`, the macro average across classes, computed at the reloaded best checkpoint. The pruner gets the same metric per epoch. This is separate from the per-trial patience logic on purpose.
@@ -98,7 +98,7 @@ Now:
 
 Instead of keeping the backbone frozen or fully trainable from the start, I unlock backbone blocks stage by stage when the head's training stalls. Warmup learning rates apply to newly unlocked stages, and unfreezing state is saved in checkpoints. There is regression test coverage for the pathway (`tests/test_unfreeze_pathway.py`).
 
-**Status:** the mechanism is built. Validating it is on hold until the training-label audit (below) is done, since noisy labels would muddy the comparison.
+**Status:** the mechanism is built and regression-tested (`tests/test_unfreeze_pathway.py`). For v1, direct top-1 block unfreezing (`cache_to_layer=1`) outperformed deeper unfreezing (`cache_to_layer=2`) on BioCLIP 2 without needing progressive schedules, so progressive unfreezing remains an optional path for future datasets.
 
 - The unfreeze trigger rule is an open question. "All three classes stale" is risky because Flower Budding's label noise may stall it forever. A majority rule could fire early because of a saturated class. I plan to settle this with a controlled experiment.
 - The stop condition and the unfreeze condition currently share one staleness array. They need independent counters.
@@ -106,7 +106,7 @@ Instead of keeping the backbone frozen or fully trainable from the start, I unlo
 
 ## Hyperparameter search
 
-Trials take about an hour on full data, so the budget shapes the design. The next round waits for the label audit, and the plan is a two-stage Optuna search:
+Trials take about an hour on full data, so the budget shapes the design. Optuna support is wired for a two-stage search:
 
 1. **Coarse screening** on a ~20% subsample to rule out clearly bad regions.
 2. **Refinement** on the full dataset for the survivors.
@@ -135,7 +135,7 @@ Cleanlab's confident-learning approach flags labels that look wrong, and it need
 
 - Out-of-fold predictions only. In-sample predictions are invalid because the model memorizes wrong labels.
 - Audit the validation set first. My checkpoint predictions on it are already out-of-sample, so it costs nothing.
-- For the training set, I'm running a k-fold audit right now, ahead of more tuning and unfreezing, so those experiments start from cleaner labels. It uses a cheaper proxy than the full model: frozen embeddings plus a lightweight classifier per fold.
+- For the training set, k-fold proxy auditing (`scripts/cleanlab_cv.py`, frozen embeddings + lightweight fold classifier) is available when curating cleaner label overlays; v1 benchmarks were evaluated on the unmodified frozen GBIF splits to keep comparisons reproducible.
 - Flower Budding deserves caution, since some of the "errors" are real ambiguity. Cleanlab suggests candidates, and I decide.
 
 Corrections are stored as an overlay keyed by observation ID.

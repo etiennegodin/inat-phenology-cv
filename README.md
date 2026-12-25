@@ -1,66 +1,103 @@
 # inat-phenology-cv
 
-Multi-image, multi-label plant phenology classification from iNaturalist photos. This is a portfolio and learning project: I built it end to end to understand how deep learning systems actually come together, from data and modeling to experiment tracking and inference.
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![License: MIT](https://img.shields.io/badge/Code%20License-MIT-green.svg)](LICENSE)
 
-<!-- TODO: add the attention heatmap figure, e.g. docs/img/attention_example.png -->
-<!-- ![Attention weights over the photos of one observation](docs/img/attention_example.png) -->
+<!-- Uncomment once #6 is live:
+[![Hugging Face Space](https://img.shields.io/badge/%F0%9F%A4%97%20Live%20Demo-HF%20Space-FFD21E)](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv)
+-->
 
-## Motivation
+Multi-image, multi-label plant phenology classification from iNaturalist photos. I built this end to end as a computer vision and ML engineering portfolio project—from leak-free GBIF dataset curation and hardware-aware embedding caching to out-of-distribution (OOD) evaluation, statistical testing, and inference.
 
-I wanted a project where I could learn the full stack of a vision system, not just train one model. I come from VFX, where I spent 8+ years as a lookdev and lighting TD, and I'm moving into computer science with a focus on machine learning and computer vision.
+<!-- TODO (Issue #7): add observation-bag example above plot, e.g. docs/figs/attention_example.png -->
 
-It started small: a frozen ResNet-50 and a binary flowering / not-flowering classifier trained on 736 photos, at roughly 80% validation accuracy. It was meant to enrich a companion project, [inat-obs-scorer](https://github.com/etiennegodin/inat-obs-scorer).
+![In-Distribution & OOD Generalization with Paired Bootstrap Deltas](docs/figs/ood_generalization_and_delta.png)
 
-Each version since then has been driven by something that broke or didn't make sense in the previous one: multiple photos per observation, attention-based pooling, multi-label targets, better metrics, hardware-aware caching, new backbones and aggregation strategies, a registered model for inference, and now a label audit before the next round of tuning.
+## Highlights
 
-The [project history](docs/project-history.md) and [lessons learned](docs/lessons-learned.md) cover that path, including the mistakes.
+- **Multi-photo observation bags at scale:** Predicts three co-occurring phenology labels (**Flowering**, **Fruiting**, **Flower Budding**) from variable-length photo bags (~1.6 photos/obs) across **106,634 observations / 173,675 reconciled photos**.
+- **Pixels add large OOD gains over metadata:** Vision finalists outperform a metadata-only LightGBM baseline (date, coordinates, ecoregion, taxonomy) by **+0.09 to +0.18** macro PR-AUC normalized excess on seen species and **+0.47 to +0.48** on unseen species (`test_species`).
+- **BioCLIP 2 wins 5 of 6 test splits and ties on unseen species:** **BioCLIP 2** (top 1 block unfrozen + CLAM-MB) significantly beats **DINOv3** (frozen + patch Cross-Attention, 3.5× smaller at 86.7M vs. 305.1M params) on `test` and all four geographic OOD splits, and ties on pooled `test_species` while keeping a +0.029 margin within unseen species.
 
-## The problem
-
-Plant phenology is the timing of life-cycle events such as flowering and fruiting. iNaturalist holds a huge number of dated, geolocated plant photos, but data some challenges include:
-
-- An **observation** usually has several photos, and the informative one may be a single close-up.
-- An observation can carry **several labels at once**, for example flowering and fruiting.
-- Labels come from volunteers, so some classes are genuinely ambiguous.
-
-So the unit of prediction here is the observation, not the image. The model reads a variable-length bag of photos and predicts three independent labels: **Flowering**, **Fruiting** and **Flower Budding**.
-
-The dataset is built from [iNaturalist Research-grade Observations](https://doi.org/10.15468/ab3s5x) accessed via GBIF (download [0000707-261110092616502](https://www.gbif.org/occurrence/download/0000707-261110092616502)) across northeastern North America, filtered to 2,896 plant species observed in Québec. After quality filtering and observer capping, the frozen v1 manifest assigns **295,722 observations** across observer-disjoint core splits (**50,886** train, **11,947** validation, **7,301** test; reconciled core photo exports contain **69,981** observations and **113,151** photos) plus five challenge hold-outs: four geographic distance bands (`test_geo_1`–`test_geo_4`) and a taxonomic hold-out (`test_species`, 26 genera / 97 species). See [docs/dataset.md](docs/dataset.md) for the full breakdown.
-
-## How it works
-
-- **Backbone:** a pretrained vision encoder embeds every photo in the bag. I've tested BioCLIP, BioCLIP 2, DINOv3, and EfficientNet. The backbone is swappable through config, and tuned `.pth` checkpoints can also be reloaded via `model.backbone_checkpoint_path` (with optional head warm-starting).
-- **Aggregation:** two strategies, also swappable.
-  - **MIL (CLAM-MB):** attention-based multiple-instance learning with a separate attention branch and classifier head per class, all sharing one backbone pass. This started as plain MIL and grew into CLAM-MB.
-  - **Cross-attention:** a newer alternative for combining patch tokens across the photos in a bag.
-- **Embedding cache:** `plant_pheno.cache` stores full-depth CLS/patch embeddings or intermediate transformer tokens (`cache_to_layer=k`) in byte-bounded 2-byte (`bfloat16`/`float16`) memmap shards with a crash-resumable index, keyed by backbone, weights hash, preprocessing signature, and dataset manifest hash.
-- **Outputs:** independent sigmoid outputs per class, with per-class thresholds computed after training.
-- **Attention as an explanation:** the attention weights show which photos in an observation drove each prediction.
-
-More detail is in [docs/architecture.md](docs/architecture.md).
+---
 
 ## Results
 
-**Status: in progress.** I have numbers from earlier exploratory runs, but they weren't produced on the frozen v1 GBIF splits under a controlled, comparable protocol, and I'd rather not present them as a benchmark. The comparison I'm running now is a backbone × aggregation grid on the v1 splits, with three seeds where I can afford them.
+I report **Macro PR-AUC Normalized Excess** — $\frac{\text{PR-AUC} - p}{1 - p}$, where 0.0 equals class-prevalence performance and 1.0 is perfect — because positive rates shift across splits (`Flower_Budding`: 13.2%–20.6%; `Flowering`: 54.3%–69.0%). Pooled vision scores are **3-seed means ± std**; **Within-Species** scores (`seed=42`, species with $\ge 5$ positives and $\ge 5$ negatives) measure ranking skill inside individual species, where any constant species prior scores 0.0.
 
-| Backbone | Aggregation | Macro PR-AUC | Flowering | Fruiting | Flower Budding |
-|---|---|---|---|---|---|
-| BioCLIP | MIL (CLAM-MB) | – | – | – | – |
-| BioCLIP 2 | MIL (CLAM-MB) | – | – | – | – |
-| DINOv3 | Cross-attention | – | – | – | – |
+| Model                             | Pooled `test` (ID) | Pooled `geo_ood` (1–4) | Pooled `test_species` | Within-Sp. `test` | Within-Sp. `geo_ood` | Within-Sp. `test_species` |
+| --------------------------------- | -----------------: | ---------------------: | --------------------: | ----------------: | -------------------: | ------------------------: |
+| Global Prior (no pixels)          |              0.000 |                  0.000 |                 0.000 |           0.000\* |              0.000\* |                   0.000\* |
+| Species Prior (taxonomic backoff) |              0.482 |                  0.449 |                 0.125 |           0.000\* |              0.000\* |                   0.000\* |
+| Metadata GBM (no pixels)          |              0.706 |                  0.606 |                 0.226 |             0.662 |                0.533 |                     0.257 |
+| DINOv3 (frozen, Cross-Attn)       |      0.795 ± 0.004 |          0.753 ± 0.003 |         0.699 ± 0.005 |             0.784 |                0.748 |                     0.638 |
+| **BioCLIP 2 (1-block, CLAM-MB)**  |  **0.828 ± 0.001** |      **0.788 ± 0.001** |     **0.705 ± 0.009** |         **0.815** |            **0.784** |                 **0.667** |
 
-<!-- TODO: trim or reorder the grid to the combinations you actually run, and fill in numbers when the runs are final. -->
+_\*Constant-per-species baselines have zero within-species ranking skill by construction._
 
-What I've observed from earlier runs and protocol design:
+- **Paired observer-cluster bootstrap ($B = 1{,}000$, single training seed `seed=42`):** BioCLIP 2 beats DINOv3 significantly on `test` (+0.035 [+0.026, +0.046]) and all four geographic OOD rings (+0.028 to +0.035, all 95% CIs > 0), and ties on pooled `test_species` (-0.005 [-0.021, +0.013]). Holding a +0.029 within-species lead on `test_species` (genera held out from phenology supervision) shows BioCLIP 2 is not winning by memorizing training-set species–phenology priors; its pooled tie is consistent with cross-species score-offset shifts across held-out taxa.
+- **Aggregator × backbone ablation (`val`, 50% train, 3 seeds):** On frozen DINOv3, patch-token Cross-Attention beats CLS-token CLAM-MB by **+0.092** macro PR-AUC (+0.188 on `Flower_Budding`).
+- **Full report & reproducibility:** Per-split 95% CIs, per-class tables, raw PR-AUC, and ablations are in [docs/results.md](docs/results.md); tables and figures are regenerated by the notebooks in [`notebooks/metrics/`](notebooks/metrics/).
 
-- Metric choice matters a lot. Early stopping on a calibration-sensitive metric (BCE loss) gave misleading signals, so training stops on discrimination metrics (`pr_norm_excess`).
-- To separate phenological skill from species priors, evaluation is planned to replace full-group `pr_norm_excess` with **per-taxon `pr_auc_excess` using a Bayesian taxonomic hierarchy fallback** (backing off along species → genus → family → order → class → global prior when taxon support is sparse).
-- Flower Budding is the hardest and rarest class (~14–15% positives in core splits), and some of its ambiguity is human-level, so I treat its metrics with caution.
+---
 
+## The Problem
+
+Plant phenology tracks life-cycle events such as flowering and fruiting. On iNaturalist:
+
+- An **observation** contains a variable-length bag of photos, and the decisive cue (e.g., a small flower bud) may appear in only one close-up.
+- Phenophases co-occur, making the task **multi-label** (**Flowering**, **Fruiting**, **Flower Budding**).
+- Labels are volunteer-contributed (`reproductiveCondition` via GBIF), introducing real-world label noise and annotator selection bias.
+
+## Motivation
+
+I come from VFX, where I spent 8+ years as a lookdev and lighting TD, and I'm transitioning into computer science with a focus on machine learning and computer vision. I built this project end to end to learn how real vision systems come together—not just training a model, but designing leak-free splits, debugging metrics, managing compute budgets, and shipping inference.
+
+It started as a frozen ResNet-50 binary classifier on 736 photos to enrich [inat-obs-scorer](https://github.com/etiennegodin/inat-obs-scorer), and evolved through multi-photo bags, attention pooling, multi-label targets, sharded embedding caching, and OOD benchmarking. See [docs/project-history.md](docs/project-history.md) and [docs/lessons-learned.md](docs/lessons-learned.md) for the full arc.
+
+---
+
+## Dataset (`gbif_cv_pheno_v1`)
+
+Built from [iNaturalist Research-grade Observations](https://doi.org/10.15468/ab3s5x) via GBIF ([0000707-261110092616502](https://www.gbif.org/occurrence/download/0000707-261110092616502)) across northeastern North America, filtered to plant species observed in Québec. Core splits (`train`, `val`, `test`) and four concentric geographic OOD rings (`test_geo_1`–`test_geo_4`) are **strictly observer-disjoint (0 shared `recordedBy` with `train`)**, while `test_species` holds out 26 genera from phenology supervision (97 species excluded from all other splits; **87 held-out species** in the 7,300-row subsample, **0 shared `speciesKey` with `train`**). Per-observer caps (50 in core, cutting Kish `DEFF` from 26.88 to 1.85; 400–1,000 in challenge pools, keeping `DEFF` < 3.2) and 7,300-row test sizes bound cluster-adjusted standard error (see [docs/dataset.md](docs/dataset.md)).
+
+<details>
+<summary><strong>Dataset Split Card & Overlap Verification</strong></summary>
+
+| Split          |    Obs | Photos | Photos/Obs | Observers | Species | Flowering % | Fruiting % | Budding % | Shared Obs. w/ `train` | Shared Sp. w/ `train` |
+| -------------- | -----: | -----: | ---------: | --------: | ------: | ----------: | ---------: | --------: | ---------------------: | --------------------: |
+| `train`        | 50,886 | 82,138 |       1.61 |     4,800 |   1,139 |       60.4% |      22.7% |     14.4% |                      — |                     — |
+| `val`          | 11,947 | 19,464 |       1.63 |     1,203 |     835 |       60.4% |      22.2% |     14.8% |                  **0** |                   786 |
+| `test`         |  7,301 | 11,564 |       1.58 |       670 |     719 |       60.2% |      23.1% |     14.6% |                  **0** |                   692 |
+| `test_geo_1`   |  7,300 | 10,661 |       1.46 |     1,855 |     679 |       54.3% |      25.1% |     13.9% |                  **0** |                   637 |
+| `test_geo_2`   |  7,300 | 12,429 |       1.70 |     1,736 |     685 |       56.0% |      22.9% |     13.2% |                  **0** |                   640 |
+| `test_geo_3`   |  7,300 | 12,780 |       1.75 |     1,465 |     678 |       59.0% |      21.0% |     15.6% |                  **0** |                   610 |
+| `test_geo_4`   |  7,300 | 12,276 |       1.68 |     1,694 |     638 |       57.8% |      26.5% |     19.9% |                  **0** |                   562 |
+| `test_species` |  7,300 | 12,397 |       1.70 |     2,354 |      87 |       69.0% |      18.4% |     20.6% |                  1,379 |                 **0** |
+
+_Pre-reconciliation DuckDB counts (106,634 observations, 173,709 photo links); 31 unavailable photos across all 8 splits were dropped during download reconciliation (173,675 unique reconciled photos). Full details in [docs/dataset.md](docs/dataset.md) and [docs/gbif-dataset-pipeline.md](docs/gbif-dataset-pipeline.md)._
+
+</details>
+
+---
+
+## How It Works
+
+- **Backbone:** Swappable pretrained vision encoders (**BioCLIP**, **BioCLIP 2**, **DINOv3**), with selective top-$k$ transformer block unfreezing and `.pth` checkpoint reloading.
+- **Multi-photo aggregation:**
+  - **CLAM-MB (MIL):** Class-specific attention branches and classifier heads sharing one backbone pass; attention weights show which photos in an observation drove each prediction.
+  - **Patch Cross-Attention:** Combines spatial patch tokens across all photos in a bag—especially effective for frozen dense encoders like DINOv3.
+- **Sharded embedding cache (`plant_pheno.cache`):** Stores full-depth CLS/patch embeddings or intermediate transformer tokens (`cache_to_layer=k`) in byte-bounded 2-byte (`bfloat16`/`float16`) memmap shards with a crash-resumable index keyed by backbone, weights, transforms, and manifest hash—making multi-seed ablations practical on Colab L4 GPUs.
+- **Outputs:** Three independent sigmoid heads trained with `pos_weight`, early-stopped on `pr_norm_excess`, with per-observation predictions logged to DuckDB + Parquet for bootstrap and calibration analysis.
+
+Package layout and system design are documented in [docs/architecture.md](docs/architecture.md).
+
+---
 
 ## Installation
 
-The project depends on the [`inat_dataset_tools`](external/inat_dataset_tools/README.md) submodule (providing the `inat_client` API/photo downloaders, generic DuckDB `sql_pipeline` runner, and `inat-tools` CLI) and has two install profiles for `plant_pheno`, because inference needs far less than training:
+The project depends on the [`inat_dataset_tools`](external/inat_dataset_tools/README.md) submodule and separates lightweight inference from the training stack:
 
 ```bash
 git clone --recurse-submodules https://github.com/etiennegodin/inat-phenology-cv.git
@@ -69,34 +106,33 @@ cd inat-phenology-cv
 # [client] provides iNaturalist API/photo access; [sql] provides the DuckDB/SQL pipeline
 pip install -e "external/inat_dataset_tools[client,sql]"
 
-# inference only (the default): load a registered model and score observations
+# inference only (default): load a registered model and score observations
 pip install -e .
 
 # local browser app and API
 pip install -e ".[app]"
 
-# full stack: training, tuning, label audits
+# local browser app and API
+pip install -e ".[app]"
+
+# full training, tuning, and evaluation stack
 pip install -e ".[train]"
 
-# or full dev stack (adds pytest, ruff, cleanlab, dvc, jupyterlab)
+# or full dev stack (adds pytest, ruff, cleanlab, jupyterlab)
 pip install -e ".[dev]"
 ```
 
-Requires Python 3.11 or newer. An [environment.yaml](environment.yaml) is also provided for creating the `inat_cv` conda environment.
-<!-- TODO: add any required env vars / MLflow server setup. -->
+Requires Python 3.11+. An [environment.yaml](environment.yaml) is provided for the `inat_cv` conda environment.
 
 ## Usage
 
-The package installs a `torch_pipe` command, composed with [Hydra](https://hydra.cc/). Runs are tracked in MLflow, and the `env` config switches between local and Colab setups. See the [configuration guide](configs/README.md) for how the config groups compose.
+`torch_pipe` is configured with [Hydra](https://hydra.cc/) (`env=local` / `env=colab`) and tracked in MLflow. See [configs/README.md](configs/README.md).
 
-**Inference** (default install): give the registered model an iNaturalist observation URL and get a prediction back.
+**Inference** (score any iNaturalist observation URL):
 
 ```bash
-torch_pipe command=predict
-
-# Example
 torch_pipe command=predict \
-  predict.model_name=cv_pheno_bioclip \
+  predict.model_name=cv_pheno_bioclip2 \
   predict.urls=["https://www.inaturalist.ca/observations/303786110"]
 ```
 
@@ -121,23 +157,19 @@ DuckDB on local disk. See [inference and deployment](docs/inference-and-deployme
 for path overrides, photo-cache limits, and hosting considerations.
 
 **Training, caching, and experiments** (needs `[train]`):
+**Caching, training, and evaluation** (`[train]`):
 
 ```bash
-torch_pipe command=cache model.backbone=bioclip dataset.cache.enable=true
-torch_pipe command=train
+torch_pipe command=cache model.backbone=bioclip2 dataset.cache.enable=true
+torch_pipe command=train model.backbone=bioclip2 dataset.cache.enable=true
+torch_pipe command=eval eval.model_name=cv_pheno_bioclip2 eval.split=test_species
 torch_pipe command=tune tune.search_space=coarse
-torch_pipe command=val val.model_name=cv_inat val.model_version=1
-torch_pipe command=options
 
 # compare aggregation strategies in one sweep
 torch_pipe -m command=train architecture=mil_pooling,cross_attention
-
-# named experiment preset
-torch_pipe experiment=unfreeze
-torch_pipe experiment=cache_test
 ```
 
-**Dataset preparation & utilities** (uses `inat_dataset_tools` + `plant_pheno.data.gbif_dataset`; see [docs/gbif-dataset-pipeline.md](docs/gbif-dataset-pipeline.md)):
+**Dataset preparation** (see [docs/gbif-dataset-pipeline.md](docs/gbif-dataset-pipeline.md)):
 
 ```bash
 inat-tools sql raw --config configs/gbif_dataset_prepare.yaml
@@ -148,97 +180,54 @@ python -m plant_pheno.data.gbif_dataset generate \
   --source-id gbif-cv-pheno-v1
 ```
 
-Training expects the prepared GBIF Parquet splits and downloaded photos (or Hugging Face archive via `scripts/package_and_upload_hf.py`).
-
-## Repository layout
-
-```text
-src/plant_pheno/
-├── cli.py            # torch_pipe entry point
-├── app.py            # local browser app and prediction API
-├── web/              # browser UI served by the app
-├── cache/            # sharded 2-byte memmap embedding cache, schema, writer, re-keying helpers
-├── config/           # Hydra composition, registry, search spaces, runtime & hardware resolution
-├── core/             # backbone integration, MIL & cross-attention models, device, MLflow pyfunc wrapper
-├── train/            # uncached & CachedEmbeddingDataset, batch sampler, workflow, metrics, flow control, profiling
-├── tune/             # Optuna objective and study resume helpers
-├── inference/        # sync (via inat_dataset_tools), record validation, predictor, scoring pipeline
-├── data/             # DuckDB/Parquet helpers, evaluation DB, checkpoint persistence, GBIF split/export CLI
-├── infra/            # logging, seeding, MLflow helpers
-├── utils/            # shared tensor, path, and git utilities
-├── cleanlab.py       # label-quality audit
-├── register.py       # model registration
-├── review.py         # label review utilities
-└── val.py            # registered-model validation evaluation
-configs/              # Hydra config groups (env, command, architecture, experiment) & GBIF pipeline YAMLs
-queries/              # DuckDB SQL scripts for GBIF raw/staging/splits/smoke/ingest and iNaturalist sync
-manifests/            # frozen split manifests (gbif_cv_pheno_v1_splits.parquet + .json)
-scripts/              # cleanlab_cv.py, package_and_upload_hf.py, rekey_cached_embeddings.py, colab network setup
-external/             # submodules: inat_dataset_tools (inat_client, sql_pipeline, ingest) and dinov3
-tests/                # pytest suite for cache pipeline, checkpoints, metrics, sampling, unfreezing, GBIF dataset, Hydra
-docs/                 # design notes and pipeline documentation (see below)
-```
-
 ## Documentation
 
-- [Overview](docs/overview.md): problem framing, goals, scope
-- [Dataset](docs/dataset.md): GBIF v1 dataset source, filtering, splits, and statistics
-- [Architecture](docs/architecture.md): model design, caching, and package organization
-- [Training and tuning](docs/training-and-tuning.md): metrics, stopping, caching, unfreezing, hyperparameter search, label audits
+- **[Benchmark Results](docs/results.md):** full baseline ladder, observer-cluster bootstrap CIs, per-class breakdowns, ablations, and split card
+- [Dataset](docs/dataset.md): GBIF v1 dataset source, filtering, Kish `DEFF` capping/split sizing, and licensing
+- [Architecture](docs/architecture.md): package layout, model design, and sharded embedding cache
+- [Training and tuning](docs/training-and-tuning.md): metrics, stopping, caching, unfreezing, hyperparameter search
 - [Inference and deployment](docs/inference-and-deployment.md): scoring, validation, persistence
-- [GBIF dataset pipeline](docs/gbif-dataset-pipeline.md): versioned GBIF split manifests, DuckDB staging, photo ingest, and Parquet exports
-- [Lessons learned](docs/lessons-learned.md): what went wrong and what I changed
-- [Project history](docs/project-history.md): how the project got here
+- [GBIF dataset pipeline](docs/gbif-dataset-pipeline.md): versioned manifests, DuckDB staging, photo ingest, and Parquet exports
+- [Lessons learned](docs/lessons-learned.md) & [Project history](docs/project-history.md): engineering trade-offs and iterations
 
-## Status and roadmap
+## Status & Roadmap
 
-Done:
+**Completed:**
 
-- Training pipeline with CLAM-MB and cross-attention aggregation, and BioCLIP, BioCLIP 2, DINOv3, and EfficientNet backbones
-- Decoupled `inat_dataset_tools` submodule (`inat_client`, `sql_pipeline`, `inat-tools` CLI)
-- Versioned GBIF v1 dataset pipeline: DuckDB SQL staging, deterministic observer-disjoint `StratifiedGroupKFold` manifest, reconciled Parquet exports, and Hugging Face Hub packaging
-- Sharded 2-byte memmap embedding cache (`plant_pheno.cache`) with crash-resumable indexing, split-aware multi-view caching, and tuned backbone checkpoint reloading
-- A registered model that turns an iNaturalist URL into a prediction
+- End-to-end GBIF v1 pipeline: DuckDB SQL staging, deterministic observer-disjoint splits + geographic/taxonomic OOD hold-outs, reconciled Parquet exports, and HF Hub dataset packaging
+- Sharded 2-byte memmap embedding cache (`plant_pheno.cache`) with intermediate-layer token caching (`cache_to_layer`)
+- Controlled backbone × aggregator benchmark (`BioCLIP`, `BioCLIP 2`, `DINOv3` × `CLAM-MB`, `Cross-Attention`)
+- Three-rung no-pixel baseline ladder (`Global`, `Species Prior` taxonomic backoff, `Metadata GBM`) + within-species PR-AUC diagnostic
+- Paired observer-level cluster bootstrap 95% CIs across all 6 test/OOD splits
 
-In progress:
+**Next:**
 
-- Backbone × aggregation comparison on the frozen v1 splits (`train`/`val`/`test` plus geographic and taxonomic challenge sets)
-- Group-aware Cleanlab label audit on the v1 pool
-
-Planned / Next:
-
-- Per-taxon `pr_auc_excess` evaluation metric with Bayesian taxonomic hierarchy fallback (replacing full-group baseline prevalence)
-- Two-stage Optuna search on the v1 dataset
-- Per-observation prediction agreement across seeds and model calibration
-- Hosting inference, possibly as a small API server (undecided)
-- Possibly publishing model weights on Hugging Face
-
-On pause:
-
-- Progressive backbone unfreezing (built, awaiting clean-label validation on v1)
+- Post-hoc probability calibration (Platt scaling) and locked `val` per-class operating thresholds (Issue `#5`)
+- Live interactive FastAPI demo on Hugging Face Spaces (WIP on `webapp` branch, Issue `#6`)
+- Future / `v2` backlog: qualitative error analysis & CLAM-MB attention gallery (Issue `#7`), commercial-safe `CC0`/`CC-BY` dataset without the Québec species filter (Issue `#9`), non-North-America floristic OOD stress test (Issue `#10`), and knowledge distillation to a compact student backbone (Issue `#11`)
 
 ## Limitations
 
-- Labels are volunteer-contributed iNaturalist annotations via GBIF (`reproductiveCondition`) and are noisy, with annotator selection bias (only observations with an explicit reproductive condition are included).
-- Observations come from northeastern North America (filtered to Québec plant species), so I make no claims beyond that geographic and taxonomic scope.
-- Inference runs as a command today. It isn't a hosted service yet.
-- Compute is modest (Colab L4/T4 GPUs), so training subsets and tuning budgets are designed around that.
+- Labels are volunteer-contributed iNaturalist annotations via GBIF (`reproductiveCondition`) and carry human-level ambiguity, especially for `Flower_Budding`.
+- Observations are scoped to northeastern North America (filtered to Québec plant species); generalization outside this floristic region is untested.
+- **Data licensing:** 91.6% of v1 observations carry `CC-BY-NC-4.0` licenses (4.7% `CC-BY-4.0`, 3.7% `CC0-1.0`). Raw photos and v1 weights are therefore restricted to non-commercial research/portfolio use and are not redistributed publicly; a commercial-safe `v2` would filter to `CC0`/`CC-BY` only across a broader geographic scope.
+- Raw probabilities are currently uncalibrated (trained with `pos_weight`); post-hoc calibration and locked `val` thresholds are queued in Issue `#5`.
 
-## Built with
+## Built With
 
-PyTorch, timm, open_clip, Hydra, MLflow, Optuna, Cleanlab, DuckDB, Pydantic, [inat_dataset_tools](external/inat_dataset_tools/README.md).
+PyTorch, `timm`, `open_clip`, Hydra, MLflow, Optuna, LightGBM, Cleanlab, DuckDB, Pydantic, [inat_dataset_tools](external/inat_dataset_tools/README.md).
 
-## Credit and references
+## References
 
-- Photos and observations come from [iNaturalist](https://www.inaturalist.org/) open data. Individual photos carry their own licenses.
-- BioCLIP: Stevens et al., *BioCLIP: A Vision Foundation Model for the Tree of Life* (CVPR 2024).
-- CLAM: Lu et al., *Data-efficient and weakly supervised computational pathology on whole-slide images* (2021). This is where the multi-branch attention MIL design comes from.
-- Attention-based MIL: Ilse et al., *Attention-based Deep Multiple Instance Learning* (2018).
+- Data: [iNaturalist Research-grade Observations](https://doi.org/10.15468/ab3s5x) via GBIF. Individual photos carry their own licenses.
+- BioCLIP / BioCLIP 2: Stevens et al., _BioCLIP: A Vision Foundation Model for the Tree of Life_ (CVPR 2024).
+- CLAM: Lu et al., _Data-efficient and weakly supervised computational pathology on whole-slide images_ (Nature BME 2021).
+- Attention MIL: Ilse et al., _Attention-based Deep Multiple Instance Learning_ (ICML 2018).
 
 ## License
 
-The code is released under the [MIT License](LICENSE). Datasets and pretrained weights are separate: iNaturalist photos carry their own licenses, and each backbone (BioCLIP, BioCLIP 2, DINOv3) comes with its own terms, so check those before reusing or redistributing anything.
+Code is released under the [MIT License](LICENSE). Source iNaturalist photos (91.6% `CC-BY-NC-4.0`) and pretrained backbones (BioCLIP 2, DINOv3) carry their own respective licenses; raw photos and v1 weights are not redistributed publicly and are intended for non-commercial research and portfolio demonstration only.
 
 ## Author
 
-Étienne Godin, Montreal. [GitHub](https://github.com/etiennegodin)
+Étienne Godin, Montreal — [GitHub](https://github.com/etiennegodin)

@@ -1,0 +1,9 @@
+# @package _global_
+
+command: eval
+
+hydra:
+  mode: MULTIRUN
+  sweeper:
+    params:
+        eval.split: test,test_species,test_geo_1,test_geo_2,test_geo_3,test_geo_4

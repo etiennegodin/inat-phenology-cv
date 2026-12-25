@@ -169,6 +169,7 @@ def test_predict_falls_back_to_cpu_on_cuda_oom(monkeypatch):
     monkeypatch.setenv("MODEL_DEVICE", "auto")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    monkeypatch.setattr(torch.Tensor, "to", lambda self, *_args, **_kwargs: self)
 
     class OomThenCpuModel:
         def __init__(self) -> None:

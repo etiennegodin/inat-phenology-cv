@@ -61,7 +61,6 @@ dev = [
     "pytest-cov",
     "pytest-dependency",
     "ruff",
-    "dvc",
     "jupyterlab",
     "pre-commit",
     "ipykernel",
@@ -105,3 +104,10 @@ dialect = "duckdb"
 templater = "placeholder"
 rules = "layout"
 exclude_rules = "AM04, AL05, LT05"
+
+[tool.basedpyright]
+include = [
+  "src/**",
+  "scripts/**"
+]
+useLibraryCodeForTypes = false

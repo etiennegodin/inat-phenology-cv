@@ -11,6 +11,8 @@ from pathlib import Path
 import mlflow
 import torch
 
+from ..utils import file_sha256
+
 logger = logging.getLogger(__name__)
 
 
@@ -24,13 +26,14 @@ class RemoteTorchSaver:
 
     def execute(
         self, payload, save_path, save_file, to_mlflow=False, async_transfer=True
-    ):
+    ) -> str:
         os.makedirs(save_path, exist_ok=True)
         self.wait()  # also re-raises a previous failure
 
         with tempfile.NamedTemporaryFile(delete=False, suffix=".pth") as f:
             temp_path = f.name
         torch.save(payload, temp_path)
+        sha256 = file_sha256(temp_path)
 
         def _transfer_job(src, dst):
             dst_tmp = f"{dst}.tmp"
@@ -55,6 +58,8 @@ class RemoteTorchSaver:
         else:
             _transfer_job(temp_path, save_file)
             self._raise()
+
+        return sha256
 
     def wait(self) -> None:
         if self._thread is not None and self._thread.is_alive():

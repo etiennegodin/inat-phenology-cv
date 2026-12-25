@@ -10,10 +10,11 @@ model:
     checkpoint_path: ${paths.data_root}/dinov3/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth
 
 paths:
-  root: /home/etienne/projects/inat-phenology-cv
+  root: ${oc.env:PROJECT_ROOT,.}
   remote_root: ${paths.root}
   data_root: ${paths.root}/data
   image_dir: ${paths.root}/datasets/${dataset.name}/photos/train
+  test_image_dir: ${paths.root}/datasets/${dataset.name}/photos/tests
   db_path: ${paths.data_root}/train.parquet
   checkpoint_path: ${paths.data_root}/checkpoints
   eval_db_path: ${paths.data_root}/model_evaluations.duckdb

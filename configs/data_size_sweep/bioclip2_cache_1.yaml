@@ -9,9 +9,13 @@ dataset:
         cache_views: 1
         cache_to_layer: 1
 
+dataloaders:
+    max_images: 1024
+    gradient_accumulation_steps: 1
+
 hydra:
   mode: MULTIRUN
   sweeper:
     params:
-        test_frac : 0.1,0.2,0.5
+        test_frac : 1.0,0.5,0.2,0.1
         seed: 42,43,44

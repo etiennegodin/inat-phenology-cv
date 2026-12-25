@@ -18,7 +18,7 @@ from . import (
     log_experiment_metadata,
     workflow,
 )
-from .factory import DataPipeline, build_data_pipeline
+from .factory import TrainDataPipeline, build_train_data_pipeline
 
 
 def run_training(
@@ -27,7 +27,7 @@ def run_training(
     optim_params: OptimizerParams,
     scheduler_params: SchedulerParams,
     training_params: TrainingParams,
-    data: DataPipeline | None = None,
+    data: TrainDataPipeline | None = None,
     device=None,
     trial: optuna.Trial | None = None,
     use_cached: bool = False,
@@ -38,7 +38,7 @@ def run_training(
 
     # 1. Setup or reuse data
     if data is None:
-        data = build_data_pipeline(
+        data = build_train_data_pipeline(
             configs, model_params.backbone, device=device, seed=training_params.seed
         )
     # Ensure pos_ratios is populated

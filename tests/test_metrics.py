@@ -1,10 +1,12 @@
 import numpy as np
 import pytest
+import torch
 import torch.nn as nn
 
 from plant_pheno.train import metrics
 from plant_pheno.train.metrics import (
     compute_attention_values,
+    compute_batch_attention_entropy,
     compute_metrics,
     find_optimal_threshold,
     generate_metric_plots,
@@ -24,6 +26,29 @@ def test_compute_attention_metrics():
         np.float64(0.7219280948844771),
         np.float64(0.9999092749813393),
     ]
+
+
+def test_compute_batch_attention_entropy_matches_legacy():
+    w1 = torch.tensor([[0.8], [0.2]], dtype=torch.float32)
+    w2 = torch.tensor([[0.33], [0.33], [0.34]], dtype=torch.float32)
+    w3 = torch.tensor([[1.0]], dtype=torch.float32)
+    packed = torch.cat([w1, w2, w3], dim=0)
+
+    legacy = compute_attention_values([w1, w2, w3])
+    fast = compute_batch_attention_entropy({"Flowering": packed}, [2, 3, 1])
+
+    counts_arr, ent_arr = fast["Flowering"]
+    assert counts_arr.tolist() == legacy["img_count"]
+    assert np.allclose(ent_arr, legacy["entropy"], atol=1e-5)
+
+    # Cross-attention packed tensor: B=2, C=3, max_tokens=4 (num_patches=2, imgs=[2, 1])
+    attn = torch.zeros((2, 3, 4), dtype=torch.float32)
+    attn[0, :, :4] = torch.tensor([0.25, 0.25, 0.25, 0.25])
+    attn[1, :, :2] = torch.tensor([0.8, 0.2])
+    ca_fast = compute_batch_attention_entropy(attn, [2, 1])
+    counts_ca, ent_ca = ca_fast["Flowering"]
+    assert counts_ca.tolist() == [4, 2]
+    assert np.allclose(ent_ca, [1.0, 0.72192809], atol=1e-5)
 
 
 def test_find_optimal_threshold():

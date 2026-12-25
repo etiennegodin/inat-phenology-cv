@@ -79,7 +79,6 @@ def test_run_training_logs_backbone_group_lrs_without_collision(monkeypatch):
     import torch
 
     from plant_pheno.config import (
-        Config,
         ModelParams,
         OptimizerParams,
         SchedulerParams,
@@ -136,13 +135,23 @@ def test_run_training_logs_backbone_group_lrs_without_collision(monkeypatch):
         criterion=None,
         pos_ratios=[0.5],
     )
-    cfg = Config()
+    cfg = SimpleNamespace(paths_params=SimpleNamespace(checkpoint_path="checkpoint.pt"))
     runner.run_training(
         configs=cfg,
-        model_params=ModelParams(),
+        model_params=ModelParams(backbone="dinov3"),
         optim_params=optim_params,
         scheduler_params=SchedulerParams(),
-        training_params=TrainingParams(),
+        training_params=TrainingParams(
+            epochs=1,
+            stopping_patience=1,
+            unfreeze=False,
+            unfreezing_patience=1,
+            unfreezing_cooldown=0,
+            starting_block=0,
+            max_stages=1,
+            block_per_stage=1,
+            best_objective=0.0,
+        ),
         data=data,
     )
 

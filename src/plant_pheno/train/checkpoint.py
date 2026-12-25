@@ -6,16 +6,18 @@ import threading
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+import mlflow
 import torch
 
-from ..config.params import ModelParams
-from ..core import build_pipeline_model, get_device
-from ..core.model import PhenologyModel
+from ..config import CHECKPOINT_SHA256_TAG, ModelParams
+from ..core import PhenologyModel, build_pipeline_model, get_device
 from ..data import RemoteTorchSaver
 from ..infra import get_mlflow_run_id
 from .metrics import EpochMetrics, log_best_artifacts
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from torch.optim import Optimizer
 
     from ..core.model import PhenologyModel
@@ -58,13 +60,15 @@ class CheckpointSaver(RemoteTorchSaver):
             }
         )
 
-        self.execute(
+        sha256 = self.execute(
             payload=checkpoint_dict,
             save_path=checkpoint_path,
             save_file=checkpoint_file,
             to_mlflow=to_mlflow,
             async_transfer=async_transfer,
         )
+        if sha256 and mlflow.active_run():
+            mlflow.set_tag(CHECKPOINT_SHA256_TAG, sha256)
 
 
 @dataclass
@@ -72,11 +76,12 @@ class Checkpoint:
     model: PhenologyModel
     optimizer: Optimizer | None
     eval_metrics: EpochMetrics | None
+    run_id: str | None = None
 
     @classmethod
     def from_file(
         cls,
-        checkpoint_path: str,
+        checkpoint_path: str | Path,
         run_id: str | None = None,
         model: PhenologyModel | None = None,
         model_params: ModelParams | dict | None = None,
@@ -177,7 +182,7 @@ class Checkpoint:
                         "eval_metrics will be None."
                     )
 
-        return Checkpoint(model, optimizer, eval_metrics)
+        return Checkpoint(model, optimizer, eval_metrics, run_id=run_id)
 
     def save(
         self,

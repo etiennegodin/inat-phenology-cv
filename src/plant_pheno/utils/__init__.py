@@ -1,3 +1,4 @@
+from .hash import file_sha256
 from .misc import (
     _instantiate,
     atomic_write_json,
@@ -28,4 +29,5 @@ __all__ = [
     "get_pos_ratios",
     "_instantiate",
     "cuda_cleanup",
+    "file_sha256",
 ]

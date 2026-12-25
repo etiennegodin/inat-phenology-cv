@@ -42,14 +42,45 @@ def collate_fn_cached(batch: list[tuple[torch.Tensor, torch.Tensor, int]]):
     return embeddings, torch.stack(labels), obs_ids
 
 
+def _set_generator(seed):
+    return torch.Generator().manual_seed(seed)
+
+
+def collate_fn_cached_packed(
+    batch: list[tuple[torch.Tensor, torch.Tensor, int]],
+) -> tuple[tuple[torch.Tensor, list[int]], torch.Tensor, list[int]]:
+    """Packed collate for CachedEmbeddingDataset.
+
+    Concatenates all observation embeddings in the batch into a single
+    contiguous tensor inside the DataLoader worker so ``pin_memory=True`` pins
+    one tensor and ``workflow.py`` performs a single ``non_blocking=True``
+    H2D transfer instead of one transfer per observation.
+    """
+    embeddings = []
+    image_counts = []
+    labels = []
+    obs_ids = []
+    for emb_tensor, label, obs_id in batch:
+        embeddings.append(emb_tensor)
+        image_counts.append(emb_tensor.size(0))
+        labels.append(label)
+        obs_ids.append(obs_id)
+
+    stacked = torch.cat(embeddings, dim=0)
+    return (stacked, image_counts), torch.stack(labels), obs_ids
+
+
 def build_single_dataloader(
     params: DataLoadersParams,
     dataset: PhenologyDataset | CachedEmbeddingDataset,
-    generator: torch.Generator,
+    generator: torch.Generator | None,
     shuffle: bool,
     seed: int | None,
     collate: Callable = collate_fn,
 ):
+
+    if generator is None and seed is not None:
+        generator = _set_generator(seed)
 
     if params.use_max_images:
         sampler = MaxImagesBatchSampler(
@@ -81,7 +112,7 @@ def build_single_dataloader(
     )
 
 
-def build_pipeline_dataloaders(
+def build_train_pipeline_dataloaders(
     datasets: tuple[
         PhenologyDataset | CachedEmbeddingDataset,
         PhenologyDataset | CachedEmbeddingDataset,
@@ -92,7 +123,7 @@ def build_pipeline_dataloaders(
     collate: Callable = collate_fn,
 ) -> tuple[DataLoader, DataLoader, DataLoader]:
 
-    generator = torch.Generator().manual_seed(seed)
+    generator = _set_generator(seed)
     loaders = []
 
     for i, set in enumerate(datasets):

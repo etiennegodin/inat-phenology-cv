@@ -47,6 +47,7 @@ def test_log_model_evaluation_with_epoch_metrics(sample_epoch_metrics):
             eval_db_path=db_path,
             model_name="cv_inat_test",
             model_version=2,
+            run_id="123",
             split="split",
             dataset_path=dataset_path,
             dataset_table="train_set",
@@ -104,6 +105,7 @@ def test_dynamic_columns_when_new_classes_arise(sample_epoch_metrics):
             eval_db_path=db_path,
             model_name="cv_inat_test",
             model_version="1",
+            run_id="123",
             split="split",
             dataset_path="/data/v1.parquet",
             dataset_table="v1",
@@ -144,6 +146,7 @@ def test_dynamic_columns_when_new_classes_arise(sample_epoch_metrics):
             eval_db_path=db_path,
             model_name="cv_inat_test",
             model_version="2",
+            run_id="123",
             split="split",
             dataset_path="/data/v2.parquet",
             dataset_table="v2",
@@ -167,3 +170,28 @@ def test_dynamic_columns_when_new_classes_arise(sample_epoch_metrics):
         # Version 1 should have NaN / None for newly added Budding columns
         v1_row = df[df["model_version"] == "1"].iloc[0]
         assert pd.isna(v1_row["pr_auc_Budding"])
+
+
+def test_log_model_evaluation_stores_null_for_none_model_info(sample_epoch_metrics):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = Path(tmpdir) / "test_evals.duckdb"
+
+        log_model_evaluation(
+            eval_db_path=db_path,
+            model_name=None,
+            model_version=None,
+            run_id="unregistered-run-123",
+            split="test",
+            dataset_path="/path/to/data/test.parquet",
+            dataset_table="test",
+            seed=42,
+            is_test_mode=False,
+            metrics=sample_epoch_metrics,
+        )
+
+        df = get_model_evaluations(db_path)
+        assert len(df) == 1
+        row = df.iloc[0]
+        assert row["run_id"] == "unregistered-run-123"
+        assert pd.isna(row["model_name"])
+        assert pd.isna(row["model_version"])

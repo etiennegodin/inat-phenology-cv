@@ -9,6 +9,10 @@ dataset:
         cache_views: 1
         cache_to_layer: 4
 
+
+train:
+  base_lr: 0.000075
+
 dataloaders:
     max_images: 256
     gradient_accumulation_steps: 4

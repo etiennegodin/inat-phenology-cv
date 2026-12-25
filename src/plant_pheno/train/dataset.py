@@ -4,9 +4,10 @@ import json
 import logging
 import random
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, NewType
+from typing import TYPE_CHECKING, Any, NewType
 
 import numpy as np
 import pandas as pd
@@ -31,7 +32,10 @@ CacheDataset = NewType("CacheDataset", bool)
 
 class PhenologyDataset(Dataset, ABC):
     def __init__(
-        self, df: pd.DataFrame, transform, dataset_params: DatasetParams
+        self,
+        df: pd.DataFrame,
+        transform: Compose | Callable[..., Any] | None,
+        dataset_params: DatasetParams,
     ) -> None:
         super().__init__()
         self.transform = transform
@@ -47,12 +51,12 @@ class PhenologyDataset(Dataset, ABC):
     @classmethod
     def from_profile(
         cls,
-        cache: CacheDataset,
+        cache: CacheDataset | bool,
         df: pd.DataFrame,
-        transform,
+        transform: Compose | Callable[..., Any] | None,
         dataset_params: DatasetParams,
         shared_cache: CacheDatasetdPhenologyDataset | None = None,
-    ):
+    ) -> PhenologyDataset:
         if cache:
             return CacheDatasetdPhenologyDataset(
                 df, transform, dataset_params, shared_cache=shared_cache
@@ -77,11 +81,14 @@ class PhenologyDataset(Dataset, ABC):
 
 class UncachedPhenologyDataset(PhenologyDataset):
     def __init__(
-        self, df: pd.DataFrame, transform, dataset_params: DatasetParams
+        self,
+        df: pd.DataFrame,
+        transform: Compose | Callable[..., Any] | None,
+        dataset_params: DatasetParams,
     ) -> None:
         super().__init__(df, transform, dataset_params)
 
-    def __getitem__(self, index: int):
+    def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor, int]:
         obs_id = int(self.df.iat[index, 0])
         paths, target = self.df.iloc[index][["path", self.dataset_params.label_col]]
         images = []
@@ -97,7 +104,7 @@ class CacheDatasetdPhenologyDataset(PhenologyDataset):
     def __init__(
         self,
         df: pd.DataFrame,
-        transform,
+        transform: Compose | Callable[..., Any] | None,
         dataset_params: DatasetParams,
         shared_cache: CacheDatasetdPhenologyDataset | None = None,
     ) -> None:
@@ -119,7 +126,7 @@ class CacheDatasetdPhenologyDataset(PhenologyDataset):
         self.images = [shared_cache.images[index] for index in selected_indices]
         self.targets = [shared_cache.targets[index] for index in selected_indices]
 
-    def __getitem__(self, index: int):
+    def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor, int]:
         obs_id = int(self.df.iat[index, 0])
         images = self.images[index]
         target = self.targets[index]
@@ -128,7 +135,9 @@ class CacheDatasetdPhenologyDataset(PhenologyDataset):
             images = [self.transform(i) for i in images]
         return torch.stack(images), target, obs_id
 
-    def preload_images_to_ram(self, df, params: DatasetParams):
+    def preload_images_to_ram(
+        self, df: pd.DataFrame, params: DatasetParams
+    ) -> tuple[list[list[torch.Tensor]], list[torch.Tensor]]:
         preloaded_images = []
         targets = []
 
@@ -154,7 +163,10 @@ class CacheDatasetdPhenologyDataset(PhenologyDataset):
 
 
 def _prepare_build_dataset(
-    configs: Config, set_name: str, cache_images: bool = True
+    configs: Config,
+    set_name: str,
+    image_dir: str | None = None,
+    cache_images: bool = True,
 ) -> tuple[pd.DataFrame, CacheDataset]:
     """Reusable function to prepare dataframe and cache dataset
     for further datasets creation"""
@@ -162,10 +174,13 @@ def _prepare_build_dataset(
     path_params = configs.paths_params
     dataset_params = configs.dataset_params
 
-    df = read_parquet(f"{path_params.data_root}/{set_name}")
+    if image_dir is None:
+        image_dir = path_params.image_dir
+
+    df = read_parquet(f"{path_params.data_root}/{set_name}.parquet")
     df = df_img_to_path(
         df,
-        img_dir=path_params.image_dir,
+        img_dir=image_dir,
         id_column=dataset_params.idx_col,
         photo_id_column=dataset_params.photo_idx_col,
     )
@@ -192,7 +207,7 @@ def _prepare_build_dataset(
     return df, cache
 
 
-def get_mean_img_ratio(df: pd.DataFrame):
+def get_mean_img_ratio(df: pd.DataFrame) -> float:
     ratios = []
     for paths in df["path"]:
         image_paths = paths if isinstance(paths, (list, tuple)) else [paths]
@@ -206,7 +221,7 @@ def get_mean_img_ratio(df: pd.DataFrame):
             else:
                 ratio = x / y
             ratios.append(round(ratio, 3))
-    return np.array(ratios).mean()
+    return float(np.array(ratios).mean())
 
 
 def resolve_cache_decision(
@@ -240,7 +255,7 @@ def reduce_dataset(
 def build_full_dataset(
     configs: Config,
     transforms: tuple[Compose, Compose],
-    cache_images=False,
+    cache_images: bool = False,
     seed: int = 42,
 ) -> list[tuple[int, UncachedPhenologyDataset]]:
     """Build split-aware streaming datasets for embedding-cache generation.
@@ -294,6 +309,19 @@ def build_full_dataset(
             )
         )
     return view_datasets
+
+
+def build_eval_dataset(
+    configs: Config,
+    set_name: str,
+    val_transform: Compose,
+    image_dir: str | None,
+) -> PhenologyDataset:
+    eval_df, eval_cache = _prepare_build_dataset(configs, set_name, image_dir)
+
+    return PhenologyDataset.from_profile(
+        eval_cache, eval_df, val_transform, configs.dataset_params
+    )
 
 
 def build_datasets(
@@ -398,7 +426,7 @@ class CachedEmbeddingDataset(Dataset):
         *,
         expected_cache_format: str | None = None,
         expected_cache_to_layer: int | None = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
         if not cache_dir.exists():
             raise FileNotFoundError(
                 f"Cached embeddings directory does not exist: '{cache_dir}'. "
@@ -496,7 +524,7 @@ class CachedEmbeddingDataset(Dataset):
             self._mmaps[shard_id] = mm
         return mm
 
-    def __getstate__(self) -> dict:
+    def __getstate__(self) -> dict[str, Any]:
         state = self.__dict__.copy()
         state["_mmaps"] = {}
         return state

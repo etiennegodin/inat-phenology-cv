@@ -16,15 +16,8 @@ import duckdb
 import numpy as np
 from sklearn.model_selection import StratifiedGroupKFold
 
-CORE_SPLITS = ("train", "val", "test")
-CHALLENGE_SPLITS = (
-    "test_geo_1",
-    "test_geo_2",
-    "test_geo_3",
-    "test_geo_4",
-    "test_species",
-)
-ALL_SPLITS = CORE_SPLITS + CHALLENGE_SPLITS
+from ..config import ALL_SPLITS, CHALLENGE_SPLITS, CORE_SPLITS
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -548,29 +541,18 @@ def export_split_parquets(
 
             output_metadata: dict[str, Any] = {}
             for split in ALL_SPLITS:
-                if split in CORE_SPLITS:
-                    query = f"""
-                        SELECT
-                            s.gbifID,
-                            p.photo_id,
-                            s.label,
-                            s.split
-                        FROM dataset.all_splits AS s
-                        JOIN dataset.photo_observations AS p
-                          ON p.gbifID = s.gbifID AND p.split = s.split
-                        WHERE s.split = '{split}'
-                    """
-                    grain = "photo_observation"
-                else:
-                    query = f"""
-                        SELECT
-                            gbifID,
-                            label,
-                            split
-                        FROM dataset.all_splits
-                        WHERE split = '{split}'
-                    """
-                    grain = "observation"
+                query = f"""
+                    SELECT
+                        s.gbifID,
+                        p.photo_id,
+                        s.label,
+                        s.split
+                    FROM dataset.all_splits AS s
+                    JOIN dataset.photo_observations AS p
+                        ON p.gbifID = s.gbifID AND p.split = s.split
+                    WHERE s.split = '{split}'
+                """
+                grain = "photo_observation"
 
                 parquet_path = temp_dir / f"{split}.parquet"
                 con.execute(
@@ -592,17 +574,14 @@ def export_split_parquets(
                     "SELECT count(*) FROM dataset.all_splits WHERE split = ?",
                     [split],
                 ).fetchone()[0]
-                photo_count = (
-                    con.execute(
-                        """
+                photo_count = con.execute(
+                    """
                         SELECT count(DISTINCT photo_id)
                         FROM read_parquet(?)
                         """,
-                        [str(parquet_path)],
-                    ).fetchone()[0]
-                    if split in CORE_SPLITS
-                    else 0
-                )
+                    [str(parquet_path)],
+                ).fetchone()[0]
+
                 output_metadata[split] = {
                     "file": parquet_path.name,
                     "sha256": _sha256(parquet_path),
@@ -611,8 +590,6 @@ def export_split_parquets(
                     "exported_observation_count": observation_count,
                     "observations_without_photos": (
                         partition_observation_count - observation_count
-                        if split in CORE_SPLITS
-                        else None
                     ),
                     "photo_count": photo_count,
                     "grain": grain,
@@ -624,7 +601,6 @@ def export_split_parquets(
                     gbifID,
                     split
                 FROM dataset.photo_observations
-                WHERE split IN ('train', 'val', 'test')
             """
             photo_path = temp_dir / "photo_observations.parquet"
             con.execute(
@@ -684,23 +660,27 @@ def reconcile_export_with_photos(
     snapshot_dir: str | Path,
     output_dir: str | Path,
     version: str,
-    photos_dir: str | Path | None = None,
+    photos_dir: list[str] | list[Path],
 ) -> dict[str, Any]:
     """Write a new snapshot containing only photo rows present on disk."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", version):
         raise ValueError(f"Invalid dataset version: {version!r}")
 
     snapshot_dir = Path(snapshot_dir).resolve()
-    photos_dir = (
-        Path(photos_dir).resolve()
-        if photos_dir is not None
-        else _default_path("datasets/gbif_cv_pheno/photos/train")
-    )
+
+    if not photos_dir:
+        photos_dirs = [_default_path("datasets/gbif_cv_pheno/photos/train")]
+    elif isinstance(photos_dir, (str, Path)):
+        photos_dirs = [Path(photos_dir).resolve()]
+    else:
+        photos_dirs = [Path(p).resolve() for p in photos_dir]
     output_dir = Path(output_dir).resolve()
+
     if not snapshot_dir.is_dir():
         raise FileNotFoundError(f"Snapshot directory not found: {snapshot_dir}")
-    if not photos_dir.is_dir():
-        raise FileNotFoundError(f"Photos directory not found: {photos_dir}")
+    for dir in photos_dirs:
+        if not dir.is_dir():
+            raise FileNotFoundError(f"Photos directory not found: {dir}")
 
     parent_manifest_path = snapshot_dir / "manifest.json"
     if not parent_manifest_path.is_file():
@@ -729,13 +709,17 @@ def reconcile_export_with_photos(
         if metadata.get("sha256") != _sha256(parquet_path):
             raise ValueError(f"Snapshot checksum mismatch: {parquet_path}")
 
-    available_photo_ids = {
-        int(path.stem)
-        for path in photos_dir.iterdir()
-        if path.is_file()
-        and path.suffix.lower() in {".jpg", ".jpeg"}
-        and re.fullmatch(r"[0-9]+", path.stem)
-    }
+    available_photo_ids = set()
+    for photo_dir in photos_dirs:
+        dir_photo_ids = set(
+            int(path.stem)
+            for path in photo_dir.iterdir()
+            if path.is_file()
+            and path.suffix.lower() in {".jpg", ".jpeg"}
+            and re.fullmatch(r"[0-9]+", path.stem)
+        )
+        available_photo_ids |= dir_photo_ids  # Union
+
     version_dir = output_dir / version
     version_dir.mkdir(parents=True, exist_ok=True)
     snapshot_id = (
@@ -773,7 +757,7 @@ def reconcile_export_with_photos(
                 """
             )
 
-            for split in CORE_SPLITS:
+            for split in ALL_SPLITS:
                 source_path = snapshot_dir / f"{split}.parquet"
                 output_path = temp_dir / source_path.name
                 source_sql = "read_parquet(?)"
@@ -936,12 +920,6 @@ def reconcile_export_with_photos(
                 [str(photo_observations_path)],
             )
 
-        for split in CHALLENGE_SPLITS:
-            shutil.copyfile(
-                snapshot_dir / f"{split}.parquet",
-                temp_dir / f"{split}.parquet",
-            )
-
         manifest = {
             **parent_manifest,
             "dataset_version": version,
@@ -963,7 +941,7 @@ def reconcile_export_with_photos(
                     "path": _provenance_path(snapshot_dir),
                     "manifest_sha256": _sha256(parent_manifest_path),
                 },
-                "photos_dir": _provenance_path(photos_dir),
+                "photos_dir": [_provenance_path(d) for d in photos_dirs],
                 "available_photo_count": len(available_photo_ids),
                 "splits": split_metadata,
                 "photo_observations": {
@@ -1046,8 +1024,10 @@ def main() -> None:
     reconcile_parser.add_argument(
         "--photos-dir",
         type=Path,
-        default=_default_path("datasets/gbif_cv_pheno/photos/train"),
+        action="append",
+        default=[],
     )
+
     reconcile_parser.add_argument(
         "--output-dir",
         type=Path,

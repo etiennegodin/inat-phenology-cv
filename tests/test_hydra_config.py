@@ -24,7 +24,7 @@ def test_default_config_uses_local_mil_pooling() -> None:
     cfg = compose_config()
 
     assert cfg.env_name == "local"
-    assert cfg.paths.root == "/home/etienne/projects/inat-phenology-cv"
+    assert cfg.paths.root == "."
     assert cfg.model.architecture == "mil_pooling"
     assert cfg.command == "train"
 
@@ -34,7 +34,7 @@ def test_colab_environment_overrides_machine_settings() -> None:
 
     assert cfg.env_name == "colab"
     assert cfg.paths.root == "/content/inat-phenology-cv"
-    assert cfg.dataloaders.num_workers == 2
+    assert cfg.dataloaders.num_workers == 4
     assert cfg.dataloaders.persistent_workers is True
     assert cfg.model.backbone == "bioclip"
     assert cfg.model.dinov3.checkpoint_path.endswith(

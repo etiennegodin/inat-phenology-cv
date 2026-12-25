@@ -147,19 +147,62 @@ class AttentionBranch(nn.Module):
             params.head_dropout_prob,
         )
 
-    def forward(self, observations):
-        obs_pools = []
-        obs_weights: list[torch.Tensor] = []
-        for obs in observations:
-            pool, weights = self.attention(obs)
-            obs_pools.append(pool)
-            obs_weights.append(weights)
+    def forward_packed(
+        self,
+        stacked: torch.Tensor,
+        obs_ids: torch.Tensor,
+        num_obs: int,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Vectorized forward pass over concatenated observation embeddings.
 
-        # Stack back in one Tensor
-        pooled = torch.stack(obs_pools)
+        Args:
+            stacked: Concatenated image embeddings of shape ``(total_images, D)``.
+            obs_ids: Observation index per image of shape ``(total_images,)``.
+            num_obs: Number of observations in the batch.
+
+        Returns:
+            Tuple of ``(predictions, weights)`` with shapes ``(num_obs,)`` and
+            ``(total_images, 1)``.
+        """
+        scores = self.attention._compute_scores(stacked)
+        scores_f32 = scores.float()
+
+        max_scores = torch.full(
+            (num_obs, 1),
+            -float("inf"),
+            device=stacked.device,
+            dtype=torch.float32,
+        )
+        max_scores.scatter_reduce_(
+            0, obs_ids.unsqueeze(1), scores_f32, reduce="amax", include_self=False
+        )
+        exp_scores = torch.exp(scores_f32 - max_scores[obs_ids])
+        sum_exp = torch.zeros((num_obs, 1), device=stacked.device, dtype=torch.float32)
+        sum_exp.index_add_(0, obs_ids, exp_scores)
+
+        weights = (exp_scores / sum_exp[obs_ids]).to(dtype=stacked.dtype)
+        weights = self.attention.d(weights)
+
+        weighted = weights * stacked
+        pooled = torch.zeros(
+            (num_obs, stacked.size(1)), device=stacked.device, dtype=stacked.dtype
+        )
+        pooled.index_add_(0, obs_ids, weighted)
 
         predictions = self.head(pooled).squeeze(1)
-        return predictions, obs_weights
+        return predictions, weights
+
+    def forward(
+        self, observations: list[torch.Tensor] | tuple[torch.Tensor, ...]
+    ) -> tuple[torch.Tensor, list[torch.Tensor]]:
+        image_counts = [obs.size(0) for obs in observations]
+        stacked = torch.cat(list(observations), dim=0)
+        counts = torch.tensor(image_counts, device=stacked.device, dtype=torch.long)
+        obs_ids = torch.repeat_interleave(
+            torch.arange(len(image_counts), device=stacked.device), counts
+        )
+        predictions, weights = self.forward_packed(stacked, obs_ids, len(image_counts))
+        return predictions, list(torch.split(weights, image_counts))
 
 
 class MLPProjectionNeck(nn.Module):
@@ -244,47 +287,93 @@ class MilAttentionModel(nn.Module):
             [AttentionBranch(self.backbone.output_dim, params, c) for c in CLASS_ORDER]
         )
 
-    def forward(self, x):
+    def _run_branches_packed(
+        self,
+        stacked: torch.Tensor,
+        image_counts: list[int],
+        *,
+        return_packed_weights: bool = False,
+    ) -> tuple[torch.Tensor, dict[str, list[torch.Tensor]] | dict[str, torch.Tensor]]:
+        num_obs = len(image_counts)
+        counts = torch.tensor(image_counts, device=stacked.device, dtype=torch.long)
+        obs_ids = torch.repeat_interleave(
+            torch.arange(num_obs, device=stacked.device), counts
+        )
+
+        class_predictions = []
+        class_attention_weights: dict[str, list[torch.Tensor] | torch.Tensor] = {}
+
+        for b in self.branches:
+            predictions, weights = b.forward_packed(stacked, obs_ids, num_obs)
+            class_predictions.append(predictions)
+            detached_weights = weights.detach()
+            if return_packed_weights:
+                class_attention_weights[b.named_class] = detached_weights
+            else:
+                class_attention_weights[b.named_class] = list(
+                    torch.split(detached_weights, image_counts)
+                )
+
+        predictions = torch.stack(class_predictions, dim=1)
+        return predictions, class_attention_weights
+
+    def forward(
+        self,
+        x: list[torch.Tensor] | torch.Tensor,
+        image_counts: list[int] | None = None,
+        *,
+        return_packed_weights: bool = False,
+    ):
         """Forward pass for MIL Attention Pooling.
 
         Args:
-            x: list of image tensors per observation [Tensor(N_i, C, H, W)]
+            x: Either a list of image tensors per observation
+                ``[Tensor(N_i, C, H, W)]`` or a pre-concatenated tensor
+                ``Tensor(total_images, C, H, W)`` paired with ``image_counts``.
+            image_counts: Number of images per observation when ``x`` is a
+                pre-concatenated tensor.
+            return_packed_weights: When True, return detached flat weight
+                tensors ``(total_images, 1)`` per class instead of splitting
+                into per-observation lists.
 
         Returns:
-            tuple[torch.Tensor, dict[str, list[torch.Tensor]]]:
+            tuple[torch.Tensor, dict[str, list[torch.Tensor] | torch.Tensor]]:
         """
-        indices = []
-        class_predictions = []
-        class_attention_weights: dict[str, list[torch.Tensor]] = {}
+        if isinstance(x, torch.Tensor):
+            if image_counts is None:
+                raise ValueError(
+                    "image_counts must be provided when x is a packed Tensor."
+                )
+            stacked = x
+        else:
+            image_counts = [img.size(0) for img in x]
+            stacked = torch.cat(x, dim=0)
 
-        # Get indices for split
-        for i in x:
-            indices.append(i.size()[0])
-
-        # Concatenate all images in one Tensor
-        stacked = torch.cat(x)
-
-        # Run backbone on stacked Tensor
         embeddings = self.backbone.encode(stacked)
+        return self._run_branches_packed(
+            embeddings,
+            image_counts,
+            return_packed_weights=return_packed_weights,
+        )
 
-        # Split embedding per observation
-        observations = torch.split(embeddings, indices)
-
-        # Iterate attention branches over each observation
-        for b in self.branches:
-            predictions, attention_weights = b(observations)
-            class_predictions.append(predictions)
-            class_attention_weights[b.named_class] = attention_weights
-
-        # Stack back batch in shape (batch, n_classes)
-        predictions = torch.stack(class_predictions, dim=1)
-
-        return predictions, class_attention_weights
-
-    def forward_from_embeddings(self, embeddings: list[torch.Tensor]):
+    def forward_from_embeddings(
+        self,
+        embeddings: list[torch.Tensor] | torch.Tensor,
+        image_counts: list[int] | None = None,
+        *,
+        return_packed_weights: bool = False,
+    ):
         """Forward cached CLS features or intermediate tokens through the model."""
-        image_counts = [emb.size(0) for emb in embeddings]
-        stacked = torch.cat(embeddings)
+        if isinstance(embeddings, torch.Tensor):
+            if image_counts is None:
+                raise ValueError(
+                    "image_counts must be provided when embeddings is a packed Tensor."
+                )
+            stacked = embeddings
+        else:
+            image_counts = [emb.size(0) for emb in embeddings]
+            stacked = torch.cat(embeddings, dim=0)
+
         if self.cache_to_layer:
             assert self.cache_prefix_blocks is not None
             stacked = self.backbone.continue_intermediate_tokens(
@@ -293,18 +382,12 @@ class MilAttentionModel(nn.Module):
         else:
             dtype = next(self.branches[0].attention.parameters()).dtype
             stacked = stacked.to(dtype=dtype)
-        embeddings = list(torch.split(stacked, image_counts))
 
-        class_predictions = []
-        class_attention_weights: dict[str, list[torch.Tensor]] = {}
-
-        for b in self.branches:
-            predictions, attention_weights = b(embeddings)
-            class_predictions.append(predictions)
-            class_attention_weights[b.named_class] = attention_weights
-
-        predictions = torch.stack(class_predictions, dim=1)
-        return predictions, class_attention_weights
+        return self._run_branches_packed(
+            stacked,
+            image_counts,
+            return_packed_weights=return_packed_weights,
+        )
 
     def get_attention_params(self):
         return itertools.chain.from_iterable(
@@ -369,47 +452,39 @@ class CrossAttentionModel(nn.Module):
 
     def _head_forward(
         self,
-        obs_projected: tuple[torch.Tensor, ...],
+        projected: torch.Tensor,
         obs_image_counts: list[int],
         device: torch.device,
-    ) -> tuple[torch.Tensor, dict[str, list[torch.Tensor]]]:
+        *,
+        return_packed_weights: bool = False,
+    ) -> tuple[torch.Tensor, dict[str, list[torch.Tensor]] | torch.Tensor]:
         batch_size = len(obs_image_counts)
-        num_patches = obs_projected[0].size(1)
+        total_images, num_patches, proj_dim = projected.shape
+        max_imgs = max(obs_image_counts)
 
-        # Add 1D image index embedding and flatten tokens per observation
-        obs_tokens_list = []
-        token_counts = []
-        for obs_patches in obs_projected:
-            num_imgs = obs_patches.size(0)
-            clamped_idx = torch.clamp(
-                torch.arange(num_imgs, device=device),
-                max=self.params.max_images_per_obs - 1,
-            )
-            idx_embed = self.image_index_embed(clamped_idx).unsqueeze(1)
-            obs_patches = obs_patches + idx_embed
-            obs_tokens = obs_patches.reshape(
-                num_imgs * num_patches, self.params.proj_dim
-            )
-            obs_tokens_list.append(obs_tokens)
-            token_counts.append(obs_tokens.size(0))
+        # Vectorized 1D image index embedding across all images in the batch
+        counts = torch.tensor(obs_image_counts, device=device, dtype=torch.long)
+        obs_ids = torch.repeat_interleave(
+            torch.arange(batch_size, device=device), counts
+        )
+        starts = torch.cumsum(counts, dim=0) - counts
+        img_pos = torch.arange(total_images, device=device) - starts[obs_ids]
+        clamped_pos = img_pos.clamp(max=self.params.max_images_per_obs - 1)
+        projected = projected + self.image_index_embed(clamped_pos).unsqueeze(1)
 
-        # Pad observations to max_tokens for parallel cross-attention
-        max_tokens = max(token_counts)
-        padded_keys = torch.zeros(
-            batch_size,
-            max_tokens,
-            self.params.proj_dim,
-            dtype=obs_projected[0].dtype,
+        # Scatter all observations into a single padded tensor in one GPU op
+        padded_imgs = torch.zeros(
+            (batch_size, max_imgs, num_patches, proj_dim),
+            dtype=projected.dtype,
             device=device,
         )
-        key_padding_mask = torch.ones(
-            batch_size, max_tokens, dtype=torch.bool, device=device
-        )
+        padded_imgs[obs_ids, img_pos] = projected
+        padded_keys = padded_imgs.reshape(batch_size, max_imgs * num_patches, proj_dim)
 
-        for i, tokens in enumerate(obs_tokens_list):
-            t_len = tokens.size(0)
-            padded_keys[i, :t_len] = tokens
-            key_padding_mask[i, :t_len] = False
+        img_mask = torch.arange(max_imgs, device=device).unsqueeze(0) >= (
+            counts.unsqueeze(1)
+        )
+        key_padding_mask = img_mask.repeat_interleave(num_patches, dim=1)
 
         # Expand class queries to batch: [batch_size, num_classes, proj_dim]
         queries = self.class_queries.unsqueeze(0).expand(batch_size, -1, -1)
@@ -426,51 +501,85 @@ class CrossAttentionModel(nn.Module):
         logits = [self.heads[c](query_out[:, c, :]) for c in range(len(CLASS_ORDER))]
         predictions = torch.cat(logits, dim=1)
 
-        # Extract per-class attention weights unpadded
+        detached_attn = attn_weights.detach()
+        if return_packed_weights:
+            return predictions, detached_attn
+
+        token_counts = [c * num_patches for c in obs_image_counts]
         class_attention_weights: dict[str, list[torch.Tensor]] = {}
         for c, class_name in enumerate(CLASS_ORDER):
             class_attention_weights[class_name] = [
-                attn_weights[i, c, : token_counts[i]] for i in range(batch_size)
+                detached_attn[i, c, : token_counts[i]] for i in range(batch_size)
             ]
 
         return predictions, class_attention_weights
 
-    def forward(self, x: list[torch.Tensor]):
+    def forward(
+        self,
+        x: list[torch.Tensor] | torch.Tensor,
+        image_counts: list[int] | None = None,
+        *,
+        return_packed_weights: bool = False,
+    ):
         """Runs forward pass through patch backbone, projection neck,
         1D image index embedding, cross-attention with class queries, and linear heads.
 
         Args:
-            x: list of image tensors per observation [Tensor(N_i, C, H, W)]
+            x: Either a list of image tensors per observation
+                ``[Tensor(N_i, C, H, W)]`` or a pre-concatenated tensor
+                paired with ``image_counts``.
+            image_counts: Number of images per observation when ``x`` is a
+                pre-concatenated tensor.
+            return_packed_weights: When True, return the detached padded
+                attention tensor ``(B, C, max_tokens)`` instead of unpadded
+                per-observation lists.
 
         Returns:
-            tuple[torch.Tensor, dict[str, list[torch.Tensor]]]:
-                predictions: Tensor of shape (batch, num_classes)
-                class_attention_weights: dict mapping each class name
-                to attention weights per observation
+            tuple[torch.Tensor, dict[str, list[torch.Tensor]] | torch.Tensor]:
         """
-        device = x[0].device
-        obs_image_counts = [obs.size(0) for obs in x]
+        if isinstance(x, torch.Tensor):
+            if image_counts is None:
+                raise ValueError(
+                    "image_counts must be provided when x is a packed Tensor."
+                )
+            stacked = x
+            obs_image_counts = image_counts
+        else:
+            obs_image_counts = [obs.size(0) for obs in x]
+            stacked = torch.cat(x, dim=0)
 
-        # Concatenate all images in one tensor
-        stacked = torch.cat(x, dim=0)
-
-        # Extract patch tokens: shape [total_images, num_patches, patch_dim]
+        device = stacked.device
         patch_tokens = self.backbone.encode_patches(stacked)
-
-        # Project patch tokens: shape [total_images, num_patches, proj_dim]
         projected = self.projection_neck(patch_tokens)
 
-        # Split back per observation
-        obs_projected = torch.split(projected, obs_image_counts)
+        return self._head_forward(
+            projected,
+            obs_image_counts,
+            device,
+            return_packed_weights=return_packed_weights,
+        )
 
-        return self._head_forward(obs_projected, obs_image_counts, device)
-
-    def forward_from_embeddings(self, patch_embeddings: list[torch.Tensor]):
+    def forward_from_embeddings(
+        self,
+        patch_embeddings: list[torch.Tensor] | torch.Tensor,
+        image_counts: list[int] | None = None,
+        *,
+        return_packed_weights: bool = False,
+    ):
         """Forward cached patch features or intermediate tokens through the model."""
-        device = patch_embeddings[0].device
-        obs_image_counts = [obs.size(0) for obs in patch_embeddings]
+        if isinstance(patch_embeddings, torch.Tensor):
+            if image_counts is None:
+                raise ValueError(
+                    "image_counts must be provided when patch_embeddings is a"
+                    " packed Tensor."
+                )
+            stacked = patch_embeddings
+            obs_image_counts = image_counts
+        else:
+            obs_image_counts = [obs.size(0) for obs in patch_embeddings]
+            stacked = torch.cat(patch_embeddings, dim=0)
 
-        stacked = torch.cat(patch_embeddings, dim=0)
+        device = stacked.device
         if self.cache_to_layer:
             assert self.cache_prefix_blocks is not None
             stacked = self.backbone.continue_intermediate_tokens(
@@ -480,9 +589,13 @@ class CrossAttentionModel(nn.Module):
             dtype = next(self.projection_neck.parameters()).dtype
             stacked = stacked.to(dtype=dtype)
         projected = self.projection_neck(stacked)
-        obs_projected = torch.split(projected, obs_image_counts)
 
-        return self._head_forward(obs_projected, obs_image_counts, device)
+        return self._head_forward(
+            projected,
+            obs_image_counts,
+            device,
+            return_packed_weights=return_packed_weights,
+        )
 
     def get_attention_params(self):
         return itertools.chain(

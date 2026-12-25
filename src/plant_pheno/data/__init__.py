@@ -9,6 +9,7 @@ from .db import (
     get_model_evaluations,
     log_model_evaluation,
     read_parquet,
+    save_eval_predictions,
 )
 from .persistence import LocalTorchSaver, RemoteTorchSaver
 
@@ -18,6 +19,7 @@ __all__ = [
     "read_parquet",
     "get_model_evaluations",
     "log_model_evaluation",
+    "save_eval_predictions",
     "DuckDBAdapter",
     "DBConnection",
     "DuckDbSQL",
