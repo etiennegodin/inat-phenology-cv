@@ -114,12 +114,9 @@ pip install -e "external/inat_dataset_tools[client,sql]"
 # inference only (default): load a registered model and score observations
 pip install -e .
 
-<<<<<<< Updated upstream
-=======
 # local browser app and API
 pip install -e ".[app]"
 
->>>>>>> Stashed changes
 # full training, tuning, and evaluation stack
 pip install -e ".[train]"
 
@@ -140,30 +137,6 @@ torch_pipe command=predict \
   predict.model_name=cv_pheno_bioclip2 \
   predict.urls=["https://www.inaturalist.ca/observations/303786110"]
 ```
-
-<<<<<<< Updated upstream
-**Caching, training, and evaluation** (`[train]`):
-=======
-By default, `predict` uses the latest registered version for the specified
-`predict.model_name`. Set `predict.model_version=<number>` to pin a specific
-version.
-
-**Local browser app** (needs `[app]`): the app serves a small browser UI and JSON API
-around the same inference pipeline. It accepts one iNaturalist observation URL at
-a time and does not post annotations.
-
-```bash
-export MLFLOW_TRACKING_URI=http://localhost:5000
-inat-phenology-app
-# Open http://127.0.0.1:8000
-```
-
-The app binds to `127.0.0.1` by default and keeps model artifacts and the inference
-DuckDB on local disk. See [inference and deployment](docs/inference-and-deployment.md)
-for path overrides, photo-cache limits, and hosting considerations.
-
-**Caching, training, and evaluation** (needs `[train]`):
->>>>>>> Stashed changes
 
 ```bash
 torch_pipe command=cache model.backbone=bioclip2 dataset.cache.enable=true
