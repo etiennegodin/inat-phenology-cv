@@ -1,13 +1,13 @@
 # Inference and deployment
 
-Inference takes a registered model and turns iNaturalist observations into validated predictions. Today a command takes an observation URL and returns a prediction, and it can run as a batch job locally or on Colab. It isn't a hosted service yet.
+Inference takes a registered model and turns iNaturalist observations into validated predictions. The CLI remains available, and a local browser app/API now provides a single-observation workflow over the same pipeline. The app is read-only: it does not post annotations to iNaturalist.
 
-The inference code lives in the same package as training but installs separately. A plain `pip install` is enough to run it, and training needs the `[train]` extra.
+The browser app is an optional install profile: `pip install -e ".[app]"`. It uses FastAPI and Uvicorn and serves the page and API from the same origin.
 
 ## Scoring pipeline
 
-1. Fetch observation metadata and photo URLs from iNaturalist.
-2. Validate the raw response (shape, observation ID, photo URLs).
+1. Fetch observation metadata and photo IDs from iNaturalist.
+2. Validate the raw response (shape, observation ID, and photo URLs).
 3. Sync photos to local storage.
 4. Validate the record against the project's rules.
 5. Load the registered model from MLflow.
@@ -47,7 +47,7 @@ Predictions and attention weights use composite primary keys, `(observation_id, 
 ## Operational notes
 
 - Config knows about the environment (`local` or `colab`).
-- Photo sync uses a local cache.
+- The CLI photo directory and the app photo cache are local files. The app cache is separate from the durable database and model artifacts.
 - The model is pulled from tracked MLflow artifacts, so a prediction can be traced back to a run.
 
 ## Status
@@ -55,5 +55,6 @@ Predictions and attention weights use composite primary keys, `(observation_id, 
 CLI inference works end to end: a registered model takes an iNaturalist URL and returns per-class phenology predictions and attention weights.
 
 **Next:**
+
 - Post-hoc probability calibration (Platt scaling) and locked `val` per-class operating thresholds (Issue `#5`), persisted alongside the model artifact.
 - Hosting an interactive FastAPI/Uvicorn demo on Hugging Face Spaces (WIP on the `webapp` branch, Issue `#6`).

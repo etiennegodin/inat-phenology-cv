@@ -18,8 +18,8 @@ from inat_dataset_tools.sql_pipeline.db import DuckDbSQL
 from inat_dataset_tools.sql_pipeline.db.adapters.duckdb_adapter import DuckDBAdapter
 from pandas.core.api import DataFrame as DataFrame
 
-from ..config import OBSERVATIONS_FIELDS, IngestPhotosParams
-from ..utils import df_img_to_path
+from ..config import ANGIOSPERMAE_ID, OBSERVATIONS_FIELDS, IngestPhotosParams
+from .urls import parse_observation_url
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +61,16 @@ class InatDataSynchronizer:
         self._fetch_stage_observations(obs_ids)
 
         photos_df = self._get_photo_ids(obs_ids)
+        if not photos_df.empty:
+            angiosperm_mask = photos_df["ancestor_ids"].apply(
+                lambda ids: ids is not None and ANGIOSPERMAE_ID in ids
+            )
+            photos_df = photos_df[angiosperm_mask].reset_index(drop=True)
+
+        if photos_df.empty:
+            return pd.DataFrame(
+                columns=["observation_id", "uuid", "ancestor_ids", "paths"]
+            )
 
         missing_photos_df = self._filter_local_photos(photos_df)
 
@@ -73,12 +83,15 @@ class InatDataSynchronizer:
                 params=photos_params,
             )
 
-        # Construct images paths
-        df = df_img_to_path(photos_df, self.photo_target_dir, column_name="paths")
+        # Keep paths aligned with photo IDs, including fallback image extensions.
+        photos_df = photos_df.sort_values(
+            ["observation_id", "photo_id"], kind="stable"
+        ).reset_index(drop=True)
+        photos_df["paths"] = photos_df["photo_id"].map(self._photo_path)
 
         # Collapse df by observation
         df = (
-            df.groupby("observation_id")
+            photos_df.groupby("observation_id")
             .agg({"uuid": "first", "ancestor_ids": "first", "paths": list})
             .reset_index(drop=False)
             .sort_values(by="observation_id")
@@ -89,9 +102,16 @@ class InatDataSynchronizer:
         return df
 
     def _format_observations_ids(self, urls: list[str]) -> list[int]:
-        ids = [int(u.split(sep="/")[-1]) for u in urls]
+        ids = [parse_observation_url(url)[0] for url in urls]
         logger.debug(ids)
         return ids
+
+    def _photo_path(self, photo_id: int) -> str:
+        for extension in (".jpg", ".jpeg", ".png"):
+            path = Path(self.photo_target_dir) / f"{photo_id}{extension}"
+            if path.is_file():
+                return str(path)
+        return str(Path(self.photo_target_dir) / f"{photo_id}.jpg")
 
     def _init_sql_api(self, con):
         return DuckDbSQL(con, Path(self.sql_dir) / "inat")
@@ -153,8 +173,10 @@ class InatDataSynchronizer:
         missing = []
         local = []
         for p in df["photo_id"].to_list():
-            matches = list(Path(self.photo_target_dir).glob(f"{p}.*"))
-            if matches == []:
+            if (
+                self._photo_path(p).endswith(".jpg")
+                and not (Path(self.photo_target_dir) / f"{p}.jpg").is_file()
+            ):
                 missing.append(p)
             else:
                 local.append(p)

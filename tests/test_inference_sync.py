@@ -1,5 +1,6 @@
 import pandas as pd
 
+from plant_pheno.config import ANGIOSPERMAE_ID
 from plant_pheno.data import DuckDBAdapter
 from plant_pheno.inference.sync import InatDataSynchronizer
 
@@ -92,19 +93,19 @@ def test_prepare_observation_records_groups_paths_and_downloads_only_missing(
             {
                 "observation_id": 2,
                 "uuid": "uuid-2",
-                "ancestor_ids": [1, 2],
+                "ancestor_ids": [1, ANGIOSPERMAE_ID],
                 "photo_id": 20,
             },
             {
                 "observation_id": 1,
                 "uuid": "uuid-1",
-                "ancestor_ids": [1],
+                "ancestor_ids": [ANGIOSPERMAE_ID],
                 "photo_id": 12,
             },
             {
                 "observation_id": 1,
                 "uuid": "uuid-1",
-                "ancestor_ids": [1],
+                "ancestor_ids": [ANGIOSPERMAE_ID],
                 "photo_id": 11,
             },
         ]
@@ -149,7 +150,7 @@ def test_prepare_observation_records_groups_paths_and_downloads_only_missing(
         {
             "observation_id": 1,
             "uuid": "uuid-1",
-            "ancestor_ids": [1],
+            "ancestor_ids": [ANGIOSPERMAE_ID],
             "paths": [
                 f"{tmp_path}/photos/11.jpg",
                 f"{tmp_path}/photos/12.jpg",
@@ -158,7 +159,7 @@ def test_prepare_observation_records_groups_paths_and_downloads_only_missing(
         {
             "observation_id": 2,
             "uuid": "uuid-2",
-            "ancestor_ids": [1, 2],
+            "ancestor_ids": [1, ANGIOSPERMAE_ID],
             "paths": [f"{tmp_path}/photos/20.jpg"],
         },
     ]

@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>iNaturalist Phenology Predictor</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="brand">
+          <h1>Plant Phenology Predictor</h1>
+          <p class="intro">
+            Score iNaturalist observations for flowering, fruiting, and budding
+            with photo-level attention.
+          </p>
+        </div>
+        <div
+          id="model-status-banner"
+          class="model-status-banner is-loading"
+          role="status"
+          aria-live="polite"
+        >
+          <span
+            id="model-load-spinner"
+            class="spinner"
+            aria-hidden="true"
+          ></span>
+          <span
+            id="model-status-dot"
+            class="status-dot hidden"
+            aria-hidden="true"
+          ></span>
+          <span id="model-status-text">Loading model…</span>
+        </div>
+      </header>
+
+      <nav class="tabs" role="tablist" aria-label="Prediction modes">
+        <button
+          class="tab-btn active"
+          role="tab"
+          aria-selected="true"
+          data-tab="single"
+          type="button"
+        >
+          Single Observation
+        </button>
+        <button
+          class="tab-btn"
+          role="tab"
+          aria-selected="false"
+          data-tab="batch"
+          type="button"
+        >
+          Batch Inference
+        </button>
+        <button
+          class="tab-btn"
+          role="tab"
+          aria-selected="false"
+          data-tab="history"
+          type="button"
+        >
+          Recent History
+        </button>
+        <button
+          class="tab-btn"
+          role="tab"
+          aria-selected="false"
+          data-tab="settings"
+          type="button"
+        >
+          Settings
+        </button>
+      </nav>
+
+      <!-- Single Observation Tab -->
+      <section id="tab-single" role="tabpanel">
+        <section class="panel" id="input-panel" aria-labelledby="input-title">
+          <h2 id="input-title">Observation URL</h2>
+          <form id="prediction-form" class="inline-form">
+            <label class="sr-only" for="observation-url"
+              >iNaturalist observation URL or ID</label
+            >
+            <input
+              id="observation-url"
+              name="url"
+              type="text"
+              required
+              maxlength="2048"
+              value="https://www.inaturalist.org/observations/231424598"
+              placeholder="https://www.inaturalist.org/observations/231424598 or 409673980"
+            />
+            <button id="submit-button" type="submit">Predict</button>
+            <button id="single-halt" class="danger hidden" type="button">
+              Halt
+            </button>
+          </form>
+          <div class="status-row">
+            <span
+              id="single-spinner"
+              class="spinner hidden"
+              aria-hidden="true"
+            ></span>
+            <p
+              id="status"
+              class="status-text"
+              role="status"
+              aria-live="polite"
+            ></p>
+          </div>
+          <p id="error" role="alert" class="alert-error hidden"></p>
+        </section>
+
+        <main id="results" class="hidden">
+          <div class="toolbar">
+            <div>
+              <div class="toolbar-title-row">
+                <button
+                  id="back-button"
+                  class="ghost small hidden"
+                  type="button"
+                >
+                  ← Back
+                </button>
+                <h2>
+                  Prediction for observation <span id="observation-id"></span>
+                </h2>
+              </div>
+              <p>
+                <a
+                  id="observation-link"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >Open observation on iNaturalist</a
+                >
+              </p>
+              <details id="single-stats-details" class="stats-details">
+                <summary>Details</summary>
+                <div id="single-metrics" class="metrics-strip"></div>
+              </details>
+            </div>
+          </div>
+
+          <section aria-labelledby="labels-title">
+            <h2 id="labels-title">Phenology labels</h2>
+            <p class="hint">
+              Scores are model outputs, not calibrated probabilities. A label is
+              shown as predicted when its score meets the model's threshold.
+            </p>
+            <div id="labels" class="labels"></div>
+          </section>
+
+          <!-- Observation Metadata & Phenology Histogram -->
+          <section
+            id="metadata-section"
+            class="metadata-grid hidden"
+            aria-label="Observation metadata and phenology"
+          >
+            <article class="panel metadata-card">
+              <h3>Observation Metadata</h3>
+              <p id="meta-species" class="species-heading">
+                Loading species info…
+              </p>
+              <p id="meta-common" class="meta"></p>
+              <dl class="meta-facts">
+                <div>
+                  <dt>Observed on</dt>
+                  <dd id="meta-date">—</dd>
+                </div>
+                <div>
+                  <dt>Location</dt>
+                  <dd id="meta-place">—</dd>
+                </div>
+              </dl>
+            </article>
+
+            <article class="panel histogram-card">
+              <div class="histogram-header">
+                <div>
+                  <h3>Species Phenology Histogram</h3>
+                  <p class="hint" id="histogram-subtitle">
+                    Monthly iNaturalist observations by phenology stage
+                  </p>
+                </div>
+                <div class="histogram-legend">
+                  <span class="legend-item"
+                    ><i class="dot dot-flowering"></i>Flowering</span
+                  >
+                  <span class="legend-item"
+                    ><i class="dot dot-fruiting"></i>Fruiting</span
+                  >
+                  <span class="legend-item"
+                    ><i class="dot dot-budding"></i>Budding</span
+                  >
+                </div>
+              </div>
+              <div id="histogram-container" class="histogram-container"></div>
+            </article>
+          </section>
+
+          <section aria-labelledby="photos-title">
+            <h2 id="photos-title">Observation photos and attention</h2>
+            <p class="hint">
+              Click any photo to enhance and zoom. Attention shows how the model
+              weighted each photo for a label.
+            </p>
+            <div id="photos" class="photos"></div>
+          </section>
+        </main>
+      </section>
+
+      <!-- Batch Inference Tab -->
+      <section id="tab-batch" role="tabpanel" class="hidden">
+        <section class="panel" aria-labelledby="batch-title">
+          <h2 id="batch-title">Batch observation URLs or IDs</h2>
+          <p class="hint">
+            Paste one iNaturalist observation URL or ID per line, or upload a
+            <code>.txt</code> / <code>.csv</code> file.
+          </p>
+          <form id="batch-form" class="stack-form">
+            <label class="sr-only" for="batch-urls"
+              >Observation URLs or IDs</label
+            >
+            <textarea
+              id="batch-urls"
+              placeholder="https://www.inaturalist.ca/observations/409673980&#10;https://www.inaturalist.ca/observations/303786110"
+            >
+https://www.inaturalist.ca/observations/409673980
+https://www.inaturalist.ca/observations/303786110</textarea
+            >
+            <div class="batch-actions">
+              <label class="file-upload-label">
+                <span>Upload .txt or .csv</span>
+                <input id="batch-file" type="file" accept=".txt,.csv" />
+              </label>
+              <div class="toolbar-actions">
+                <button id="batch-submit" type="submit">
+                  Run Batch Inference
+                </button>
+                <button id="batch-halt" class="danger hidden" type="button">
+                  Halt
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <div id="batch-progress-wrap" class="progress-wrap hidden">
+            <div class="progress-meta">
+              <span class="status-row-inline">
+                <span
+                  id="batch-spinner"
+                  class="spinner hidden"
+                  aria-hidden="true"
+                ></span>
+                <span id="batch-progress-text">Starting…</span>
+              </span>
+              <span id="batch-progress-counts">0 / 0</span>
+            </div>
+            <div class="progress-bar">
+              <div id="batch-progress-fill" class="progress-fill"></div>
+            </div>
+          </div>
+          <p id="batch-error" role="alert" class="alert-error hidden"></p>
+        </section>
+
+        <section id="batch-results-panel" class="panel hidden">
+          <div class="toolbar">
+            <div>
+              <h2>Batch Results</h2>
+              <div id="batch-metrics" class="metrics-strip"></div>
+            </div>
+            <div class="toolbar-actions">
+              <button
+                id="export-csv"
+                class="ghost small"
+                type="button"
+                disabled
+              >
+                Download CSV
+              </button>
+              <button
+                id="export-json"
+                class="ghost small"
+                type="button"
+                disabled
+              >
+                Download JSON
+              </button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Observation</th>
+                  <th>Status</th>
+                  <th>Photos</th>
+                  <th>Phenology Scores</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="batch-table-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- History Tab -->
+      <section id="tab-history" role="tabpanel" class="hidden">
+        <section class="panel">
+          <div class="toolbar">
+            <div>
+              <h2>Recent Predictions</h2>
+              <p id="history-status" class="hint">
+                Loaded from the local serving database.
+              </p>
+            </div>
+            <button id="history-refresh" class="ghost small" type="button">
+              Refresh
+            </button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Observation</th>
+                  <th>Model</th>
+                  <th>Phenology Scores</th>
+                  <th>Predicted At</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="history-table-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- Settings Tab -->
+      <section id="tab-settings" role="tabpanel" class="hidden">
+        <section class="panel" aria-labelledby="settings-title">
+          <h2 id="settings-title">Model Settings</h2>
+          <p class="hint">
+            Choose which model and version to use for single and batch
+            predictions.
+          </p>
+          <div class="settings-grid" aria-label="Model selection">
+            <div class="field-group">
+              <label for="model-select">Model</label>
+              <select id="model-select"></select>
+            </div>
+            <div class="field-group">
+              <label for="version-select">Version</label>
+              <select id="version-select"></select>
+            </div>
+          </div>
+          <p id="model-description" class="hint hidden"></p>
+        </section>
+      </section>
+    </div>
+
+    <!-- Photo Lightbox Modal -->
+    <div
+      id="photo-modal"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-title"
+    >
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <h3 id="modal-title">Photo</h3>
+            <p class="hint modal-hint">
+              Click anywhere on the photo to zoom into that region. Click again
+              to reset.
+            </p>
+          </div>
+          <div class="toolbar-actions">
+            <button id="modal-close" class="secondary small" type="button">
+              Close
+            </button>
+          </div>
+        </div>
+        <div class="modal-image-viewport">
+          <img id="modal-image" alt="Enhanced observation photo" />
+        </div>
+        <div id="modal-attention" class="modal-attention"></div>
+      </div>
+    </div>
+
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>

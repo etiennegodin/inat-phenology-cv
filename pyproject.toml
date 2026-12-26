@@ -43,8 +43,22 @@ train = [
 
 ]
 
+app = [
+    "pandas>=2.2,<2.4",
+    "duckdb>=1.2,<3",
+    "huggingface_hub>=0.25,<1",
+    "pillow>=10,<12",
+    "psutil",
+    "hydra-core>=1.3,<1.4",
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.30,<1",
+]
+
 dev = [
     "plant_pheno[train]",  # dev includes train
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.30,<1",
+    "httpx>=0.27,<1",
     "pytest",
     "pytest-cov",
     "pytest-dependency",
@@ -58,6 +72,10 @@ dev = [
 
 [project.scripts]   # <-- entry point CLI
 torch_pipe = "plant_pheno.cli:main"
+inat-phenology-app = "plant_pheno.app:run"
+
+[tool.setuptools.package-data]
+plant_pheno = ["web/*.html", "web/*.css", "web/static/*"]
 
 [tool.ruff]
 line-length = 88
