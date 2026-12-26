@@ -16,6 +16,24 @@
             with photo-level attention.
           </p>
         </div>
+        <div
+          id="model-status-banner"
+          class="model-status-banner is-loading"
+          role="status"
+          aria-live="polite"
+        >
+          <span
+            id="model-load-spinner"
+            class="spinner"
+            aria-hidden="true"
+          ></span>
+          <span
+            id="model-status-dot"
+            class="status-dot hidden"
+            aria-hidden="true"
+          ></span>
+          <span id="model-status-text">Loading model…</span>
+        </div>
       </header>
 
       <nav class="tabs" role="tablist" aria-label="Prediction modes">

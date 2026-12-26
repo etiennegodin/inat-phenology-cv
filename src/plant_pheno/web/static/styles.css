@@ -35,12 +35,21 @@
   box-sizing: border-box;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);
   line-height: 1.55;
   color: var(--text);
   background: var(--bg);
+  overflow-x: hidden;
+}
+
+img {
+  max-width: 100%;
 }
 
 .app-shell {
@@ -66,11 +75,54 @@ a:hover {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: 1.25rem;
+  align-items: center;
+  gap: 1rem 1.25rem;
   margin-bottom: 1.5rem;
   padding-bottom: 1.25rem;
   border-bottom: 1px solid var(--border);
+}
+
+.model-status-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.8rem;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  max-width: 100%;
+}
+
+.model-status-banner.is-loading {
+  background: var(--accent-soft);
+  border-color: var(--border-strong);
+  color: var(--accent-text);
+}
+
+.model-status-banner.is-ready {
+  color: var(--text);
+}
+
+.model-status-banner.is-error {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--success);
+  flex-shrink: 0;
+}
+
+.model-status-banner.is-error .status-dot {
+  background: var(--danger);
 }
 
 .brand h1 {
@@ -699,6 +751,7 @@ textarea {
   min-height: 300px;
   max-height: 62vh;
   padding: 0.5rem;
+  touch-action: manipulation;
 }
 
 .modal-image-viewport img {
@@ -725,6 +778,7 @@ textarea {
 /* Tables */
 .table-wrap {
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 table {
@@ -790,12 +844,153 @@ tbody tr:hover {
 
 @media (max-width: 720px) {
   .app-shell {
-    padding: 1rem 0.85rem 3rem;
+    padding: 0.9rem 0.75rem 2.5rem;
   }
+
+  .app-header {
+    align-items: flex-start;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+    padding-bottom: 0.95rem;
+  }
+
+  .brand h1 {
+    font-size: 1.35rem;
+  }
+
+  .intro,
+  .hint,
+  .meta {
+    font-size: 0.88rem;
+  }
+
+  .model-status-banner {
+    width: 100%;
+    border-radius: var(--radius-sm);
+    font-size: 0.82rem;
+  }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 0.3rem;
+    margin-bottom: 1rem;
+  }
+
+  .tab-btn {
+    padding: 0.6rem 0.5rem;
+    min-height: 44px;
+    font-size: 0.88rem;
+    text-align: center;
+  }
+
+  .panel,
+  .label-card,
+  .photo-card {
+    padding: 0.95rem;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  button {
+    min-height: 44px;
+  }
+
+  button.small {
+    min-height: 36px;
+  }
+
   .inline-form {
     flex-direction: column;
   }
-  .metadata-grid {
+
+  .inline-form button {
+    width: 100%;
+  }
+
+  .batch-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .file-upload-label {
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+
+  .toolbar-title-row {
+    flex-wrap: wrap;
+  }
+
+  .toolbar-actions {
+    flex-wrap: wrap;
+  }
+
+  .batch-actions .toolbar-actions button {
+    flex: 1 1 auto;
+  }
+
+  #observation-link,
+  .alert-error,
+  .status-text {
+    overflow-wrap: anywhere;
+  }
+
+  .labels,
+  .photos,
+  .metadata-grid,
+  .settings-grid {
     grid-template-columns: 1fr;
+  }
+
+  .histogram-legend {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .modal-backdrop {
+    padding: 0.5rem;
+  }
+
+  .modal-card {
+    padding: 0.85rem;
+    max-height: 95dvh;
+    overflow-y: auto;
+  }
+
+  .modal-header {
+    align-items: flex-start;
+  }
+
+  .modal-image-viewport {
+    min-height: 200px;
+    max-height: 50dvh;
+  }
+
+  .modal-image-viewport img {
+    max-height: 46dvh;
+  }
+
+  .modal-attention {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+
+  th,
+  td {
+    padding: 0.5rem 0.55rem;
+    font-size: 0.84rem;
   }
 }

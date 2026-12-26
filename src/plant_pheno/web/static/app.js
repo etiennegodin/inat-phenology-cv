@@ -25,6 +25,8 @@ const state = {
   models: [],
   activeModelName: "",
   activeModelVersion: null,
+  loadedModelKey: null,
+  modelLoadPromise: null,
   batchResults: [],
   activeTab: "single",
   returnTab: null,
@@ -37,6 +39,10 @@ const state = {
 const modelSelect = document.querySelector("#model-select");
 const versionSelect = document.querySelector("#version-select");
 const modelDescription = document.querySelector("#model-description");
+const modelStatusBanner = document.querySelector("#model-status-banner");
+const modelLoadSpinner = document.querySelector("#model-load-spinner");
+const modelStatusDot = document.querySelector("#model-status-dot");
+const modelStatusText = document.querySelector("#model-status-text");
 const tabButtons = document.querySelectorAll(".tab-btn");
 const tabPanels = {
   single: document.querySelector("#tab-single"),
@@ -169,10 +175,82 @@ function populateVersionSelect(modelName, preferredVersion = null) {
   }
 }
 
+function modelKey(modelName, modelVersion) {
+  return `${modelName || ""}:${modelVersion ?? ""}`;
+}
+
+function setModelStatus(kind, text) {
+  if (!modelStatusBanner) return;
+  modelStatusBanner.classList.remove("is-loading", "is-ready", "is-error");
+  modelStatusBanner.classList.add(`is-${kind}`);
+  modelLoadSpinner.classList.toggle("hidden", kind !== "loading");
+  modelStatusDot.classList.toggle("hidden", kind === "loading");
+  modelStatusText.textContent = text;
+}
+
+async function ensureModelLoaded(modelName, modelVersion) {
+  const key = modelKey(modelName, modelVersion);
+  if (state.loadedModelKey === key && !state.modelLoadPromise) {
+    return;
+  }
+  const label = modelName
+    ? `${modelName}${modelVersion ? ` (v${modelVersion})` : ""}`
+    : "model";
+  setModelStatus("loading", `Loading ${label}…`);
+
+  const loadTask = (async () => {
+    try {
+      const res = await fetch(apiUrl("/api/models/load"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model_name: modelName || null,
+          model_version: modelVersion ?? null
+        })
+      });
+      if (res.status === 404) {
+        // Older backend without /api/models/load: degrade gracefully
+        state.loadedModelKey = key;
+        setModelStatus("ready", `Ready: ${label}`);
+        return;
+      }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Failed to load model.");
+      }
+      const data = await res.json();
+      const resolvedLabel = `${data.model_name}${data.model_version ? ` (v${data.model_version})` : ""}`;
+      state.loadedModelKey = modelKey(data.model_name, data.model_version);
+      const timing =
+        !data.already_loaded && data.load_seconds >= 0.1
+          ? ` (loaded in ${data.load_seconds.toFixed(1)}s)`
+          : "";
+      setModelStatus("ready", `Ready: ${resolvedLabel}${timing}`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Could not load model.";
+      setModelStatus("error", msg);
+      throw error;
+    }
+  })();
+
+  state.modelLoadPromise = loadTask;
+  try {
+    await loadTask;
+  } finally {
+    if (state.modelLoadPromise === loadTask) {
+      state.modelLoadPromise = null;
+    }
+  }
+}
+
 async function loadModels() {
+  setModelStatus("loading", "Waking backend and loading model…");
   try {
     const res = await fetch(apiUrl("/api/models"));
-    if (!res.ok) return;
+    if (!res.ok) {
+      setModelStatus("error", "Backend unavailable");
+      return;
+    }
     const data = await res.json();
     state.activeModelName = data.active_model_name;
     state.activeModelVersion = data.active_model_version;
@@ -199,13 +277,22 @@ async function loadModels() {
       modelSelect.append(opt);
     }
     populateVersionSelect(modelSelect.value, state.activeModelVersion);
+    const selected = getSelectedModel();
+    await ensureModelLoaded(selected.model_name, selected.model_version);
   } catch {
-    // Keep fallback if registry is unavailable
+    setModelStatus("error", "Could not connect to backend");
   }
 }
 
 modelSelect.addEventListener("change", () => {
   populateVersionSelect(modelSelect.value, null);
+  const selected = getSelectedModel();
+  ensureModelLoaded(selected.model_name, selected.model_version).catch(() => {});
+});
+
+versionSelect.addEventListener("change", () => {
+  const selected = getSelectedModel();
+  ensureModelLoaded(selected.model_name, selected.model_version).catch(() => {});
 });
 
 // Metrics pill helper
@@ -592,17 +679,23 @@ form.addEventListener("submit", async (event) => {
   errorElement.textContent = "";
   errorElement.classList.add("hidden");
   resultsElement.classList.add("hidden");
-  statusElement.textContent = "Fetching observation photos and running the model…";
-  singleSpinner.classList.remove("hidden");
   submitButton.disabled = true;
   singleHaltButton.classList.remove("hidden");
 
   const controller = new AbortController();
   state.singleController = controller;
-  const t0 = performance.now();
 
   const { model_name, model_version } = getSelectedModel();
   try {
+    if (state.loadedModelKey !== modelKey(model_name, model_version)) {
+      statusElement.textContent = "Waiting for model to finish loading…";
+      await ensureModelLoaded(model_name, model_version);
+    }
+
+    statusElement.textContent = "Fetching observation photos and running inference…";
+    singleSpinner.classList.remove("hidden");
+    const t0 = performance.now();
+
     const response = await fetch(apiUrl("/api/predict"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -763,7 +856,6 @@ batchForm.addEventListener("submit", async (event) => {
 
   const controller = new AbortController();
   state.batchController = controller;
-  const t0 = performance.now();
 
   const { model_name, model_version } = getSelectedModel();
   let completed = 0;
@@ -773,6 +865,14 @@ batchForm.addEventListener("submit", async (event) => {
   updateBatchMetrics(rawUrls.length, 0, 0, 0, 0, 0);
 
   try {
+    if (state.loadedModelKey !== modelKey(model_name, model_version)) {
+      batchProgressText.textContent = "Waiting for model to finish loading…";
+      await ensureModelLoaded(model_name, model_version);
+    }
+
+    batchProgressText.textContent = "Running batch inference…";
+    const t0 = performance.now();
+
     const response = await fetch(apiUrl("/api/predict/batch"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },

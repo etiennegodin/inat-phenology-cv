@@ -4,6 +4,7 @@ import json
 import logging
 import mimetypes
 import os
+import time
 import urllib.error
 import urllib.request
 from collections import OrderedDict
@@ -128,6 +129,18 @@ class ModelsListResponse(BaseModel):
     active_model_name: str
     active_model_version: int | None
     models: list[RegisteredModelInfo]
+
+
+class ModelLoadRequest(BaseModel):
+    model_name: str | None = None
+    model_version: int | None = None
+
+
+class ModelLoadResponse(BaseModel):
+    model_name: str
+    model_version: int | None = None
+    already_loaded: bool
+    load_seconds: float
 
 
 class HistoryEntry(BaseModel):
@@ -1040,6 +1053,29 @@ def create_app(
             active_model_version=pipeline.predictor.model_version,
             models=list_models(),
         )
+
+    @application.post("/api/models/load", response_model=ModelLoadResponse)
+    def load_model(request: ModelLoadRequest) -> ModelLoadResponse:
+        try:
+            with inference_lock:
+                _resolve_predictor(request.model_name, request.model_version)
+                predictor = pipeline.predictor
+                load_fn = getattr(predictor, "_load_model", None)
+                already_loaded = getattr(
+                    predictor, "_loaded_model_uri", None
+                ) is not None or not callable(load_fn)
+                t0 = time.perf_counter()
+                if callable(load_fn):
+                    load_fn()
+                elapsed = time.perf_counter() - t0
+                return ModelLoadResponse(
+                    model_name=predictor.model_name,
+                    model_version=predictor.model_version,
+                    already_loaded=already_loaded,
+                    load_seconds=round(elapsed, 3),
+                )
+        except ModelLoadError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @application.post("/api/predict", response_model=PredictionResponse)
     def predict(request: PredictionRequest) -> PredictionResponse:

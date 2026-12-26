@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -112,7 +113,9 @@ def main() -> None:
         "--commit-message",
         args.message,
     ]
-    subprocess.run(cmd, check=True)
+    upload_env = os.environ.copy()
+    upload_env.pop("HF_HUB_OFFLINE", None)
+    subprocess.run(cmd, check=True, env=upload_env)
 
 
 if __name__ == "__main__":

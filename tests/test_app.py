@@ -192,6 +192,8 @@ def test_homepage_contains_prediction_form(app_setup):
     assert "theme-toggle" not in html
     assert "zoom-btn" not in html
     assert 'id="single-stats-details"' in html
+    assert 'id="model-status-banner"' in html
+    assert 'id="model-load-spinner"' in html
     assert 'id="tab-settings"' in html
     assert html.index('id="labels-title"') < html.index('id="metadata-section"')
 
@@ -731,3 +733,48 @@ def test_app_lifespan_preloads_default_model_at_startup(tmp_path: Path):
     assert loaded == []
     with TestClient(app):
         assert loaded == ["loaded"]
+
+
+def test_models_load_endpoint_reports_loading_state(tmp_path: Path):
+    db_path = tmp_path / "inference.duckdb"
+    photo_dir = tmp_path / "photos"
+    photo_dir.mkdir()
+    settings = AppSettings(
+        inference_params=InferenceParams(
+            model_name="test-model",
+            model_version=4,
+            db_path=str(db_path),
+            photo_target_dir=str(photo_dir),
+            sql_dir="queries",
+        ),
+        photo_cache_dir=photo_dir,
+    )
+    pipeline = FakePipeline(str(db_path))
+    pipeline.predictor._loaded_model_uri = None
+
+    def fake_load():
+        pipeline.predictor._loaded_model_uri = "models:/test-model/4"
+
+    pipeline.predictor._load_model = fake_load
+    app = create_app(settings=settings, pipeline=pipeline)
+
+    with TestClient(app) as client:
+        # Reset after lifespan preload to test cold-load vs warm-load
+        pipeline.predictor._loaded_model_uri = None
+        first = client.post(
+            "/api/models/load",
+            json={"model_name": "test-model", "model_version": 4},
+        )
+        assert first.status_code == 200
+        first_body = first.json()
+        assert first_body["model_name"] == "test-model"
+        assert first_body["model_version"] == 4
+        assert first_body["already_loaded"] is False
+        assert first_body["load_seconds"] >= 0.0
+
+        second = client.post(
+            "/api/models/load",
+            json={"model_name": "test-model", "model_version": 4},
+        )
+        assert second.status_code == 200
+        assert second.json()["already_loaded"] is True
