@@ -1,38 +1,60 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>iNaturalist Phenology Predictor</title>
-    <link rel="stylesheet" href="/static/styles.css">
+    <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
     <div class="app-shell">
       <header class="app-header">
         <div class="brand">
           <h1>Plant Phenology Predictor</h1>
-          <p class="intro">Score iNaturalist observations for flowering, fruiting, and budding with photo-level attention.</p>
-        </div>
-
-        <div class="header-controls">
-          <div class="model-picker" aria-label="Model selection">
-            <div class="field-group">
-              <label for="model-select">Model</label>
-              <select id="model-select"></select>
-            </div>
-            <div class="field-group">
-              <label for="version-select">Version</label>
-              <select id="version-select"></select>
-            </div>
-          </div>
-          <button id="theme-toggle" class="ghost" type="button">Dark mode</button>
+          <p class="intro">
+            Score iNaturalist observations for flowering, fruiting, and budding
+            with photo-level attention.
+          </p>
         </div>
       </header>
 
       <nav class="tabs" role="tablist" aria-label="Prediction modes">
-        <button class="tab-btn active" role="tab" aria-selected="true" data-tab="single" type="button">Single Observation</button>
-        <button class="tab-btn" role="tab" aria-selected="false" data-tab="batch" type="button">Batch Inference</button>
-        <button class="tab-btn" role="tab" aria-selected="false" data-tab="history" type="button">Recent History</button>
+        <button
+          class="tab-btn active"
+          role="tab"
+          aria-selected="true"
+          data-tab="single"
+          type="button"
+        >
+          Single Observation
+        </button>
+        <button
+          class="tab-btn"
+          role="tab"
+          aria-selected="false"
+          data-tab="batch"
+          type="button"
+        >
+          Batch Inference
+        </button>
+        <button
+          class="tab-btn"
+          role="tab"
+          aria-selected="false"
+          data-tab="history"
+          type="button"
+        >
+          Recent History
+        </button>
+        <button
+          class="tab-btn"
+          role="tab"
+          aria-selected="false"
+          data-tab="settings"
+          type="button"
+        >
+          Settings
+        </button>
       </nav>
 
       <!-- Single Observation Tab -->
@@ -40,21 +62,35 @@
         <section class="panel" id="input-panel" aria-labelledby="input-title">
           <h2 id="input-title">Observation URL</h2>
           <form id="prediction-form" class="inline-form">
-            <label class="sr-only" for="observation-url">iNaturalist observation URL or ID</label>
+            <label class="sr-only" for="observation-url"
+              >iNaturalist observation URL or ID</label
+            >
             <input
               id="observation-url"
               name="url"
               type="text"
               required
               maxlength="2048"
-              placeholder="https://www.inaturalist.ca/observations/409673980 or 409673980"
-            >
+              value="https://www.inaturalist.org/observations/231424598"
+              placeholder="https://www.inaturalist.org/observations/231424598 or 409673980"
+            />
             <button id="submit-button" type="submit">Predict</button>
-            <button id="single-halt" class="danger hidden" type="button">Halt</button>
+            <button id="single-halt" class="danger hidden" type="button">
+              Halt
+            </button>
           </form>
           <div class="status-row">
-            <span id="single-spinner" class="spinner hidden" aria-hidden="true"></span>
-            <p id="status" class="status-text" role="status" aria-live="polite"></p>
+            <span
+              id="single-spinner"
+              class="spinner hidden"
+              aria-hidden="true"
+            ></span>
+            <p
+              id="status"
+              class="status-text"
+              role="status"
+              aria-live="polite"
+            ></p>
           </div>
           <p id="error" role="alert" class="alert-error hidden"></p>
         </section>
@@ -63,22 +99,52 @@
           <div class="toolbar">
             <div>
               <div class="toolbar-title-row">
-                <button id="back-button" class="ghost small hidden" type="button">← Back</button>
-                <h2>Prediction for observation <span id="observation-id"></span></h2>
+                <button
+                  id="back-button"
+                  class="ghost small hidden"
+                  type="button"
+                >
+                  ← Back
+                </button>
+                <h2>
+                  Prediction for observation <span id="observation-id"></span>
+                </h2>
               </div>
-              <p><a id="observation-link" target="_blank" rel="noopener noreferrer">Open observation on iNaturalist</a></p>
-              <div id="single-metrics" class="metrics-strip"></div>
-            </div>
-            <div class="toolbar-actions">
-              <button class="secondary print-button" type="button" onclick="window.print()">Print results</button>
+              <p>
+                <a
+                  id="observation-link"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >Open observation on iNaturalist</a
+                >
+              </p>
+              <details id="single-stats-details" class="stats-details">
+                <summary>Details</summary>
+                <div id="single-metrics" class="metrics-strip"></div>
+              </details>
             </div>
           </div>
 
+          <section aria-labelledby="labels-title">
+            <h2 id="labels-title">Phenology labels</h2>
+            <p class="hint">
+              Scores are model outputs, not calibrated probabilities. A label is
+              shown as predicted when its score meets the model's threshold.
+            </p>
+            <div id="labels" class="labels"></div>
+          </section>
+
           <!-- Observation Metadata & Phenology Histogram -->
-          <section id="metadata-section" class="metadata-grid hidden" aria-label="Observation metadata and phenology">
+          <section
+            id="metadata-section"
+            class="metadata-grid hidden"
+            aria-label="Observation metadata and phenology"
+          >
             <article class="panel metadata-card">
               <h3>Observation Metadata</h3>
-              <p id="meta-species" class="species-heading">Loading species info…</p>
+              <p id="meta-species" class="species-heading">
+                Loading species info…
+              </p>
               <p id="meta-common" class="meta"></p>
               <dl class="meta-facts">
                 <div>
@@ -96,27 +162,32 @@
               <div class="histogram-header">
                 <div>
                   <h3>Species Phenology Histogram</h3>
-                  <p class="hint" id="histogram-subtitle">Monthly iNaturalist observations by phenology stage</p>
+                  <p class="hint" id="histogram-subtitle">
+                    Monthly iNaturalist observations by phenology stage
+                  </p>
                 </div>
                 <div class="histogram-legend">
-                  <span class="legend-item"><i class="dot dot-flowering"></i>Flowering</span>
-                  <span class="legend-item"><i class="dot dot-fruiting"></i>Fruiting</span>
-                  <span class="legend-item"><i class="dot dot-budding"></i>Budding</span>
+                  <span class="legend-item"
+                    ><i class="dot dot-flowering"></i>Flowering</span
+                  >
+                  <span class="legend-item"
+                    ><i class="dot dot-fruiting"></i>Fruiting</span
+                  >
+                  <span class="legend-item"
+                    ><i class="dot dot-budding"></i>Budding</span
+                  >
                 </div>
               </div>
               <div id="histogram-container" class="histogram-container"></div>
             </article>
           </section>
 
-          <p class="hint">Scores are model outputs, not calibrated probabilities. A label is shown as predicted when its score meets the model's threshold.</p>
-          <section aria-labelledby="labels-title">
-            <h2 id="labels-title">Phenology labels</h2>
-            <div id="labels" class="labels"></div>
-          </section>
-
           <section aria-labelledby="photos-title">
             <h2 id="photos-title">Observation photos and attention</h2>
-            <p class="hint">Click any photo to enhance and zoom. Attention shows how the model weighted each photo for a label.</p>
+            <p class="hint">
+              Click any photo to enhance and zoom. Attention shows how the model
+              weighted each photo for a label.
+            </p>
             <div id="photos" class="photos"></div>
           </section>
         </main>
@@ -126,21 +197,33 @@
       <section id="tab-batch" role="tabpanel" class="hidden">
         <section class="panel" aria-labelledby="batch-title">
           <h2 id="batch-title">Batch observation URLs or IDs</h2>
-          <p class="hint">Paste one iNaturalist observation URL or ID per line, or upload a <code>.txt</code> / <code>.csv</code> file.</p>
+          <p class="hint">
+            Paste one iNaturalist observation URL or ID per line, or upload a
+            <code>.txt</code> / <code>.csv</code> file.
+          </p>
           <form id="batch-form" class="stack-form">
-            <label class="sr-only" for="batch-urls">Observation URLs or IDs</label>
+            <label class="sr-only" for="batch-urls"
+              >Observation URLs or IDs</label
+            >
             <textarea
               id="batch-urls"
-              placeholder="https://www.inaturalist.org/observations/409673980&#10;409673981&#10;https://www.inaturalist.ca/observations/409673982"
-            ></textarea>
+              placeholder="https://www.inaturalist.ca/observations/409673980&#10;https://www.inaturalist.ca/observations/303786110"
+            >
+https://www.inaturalist.ca/observations/409673980
+https://www.inaturalist.ca/observations/303786110</textarea
+            >
             <div class="batch-actions">
               <label class="file-upload-label">
                 <span>Upload .txt or .csv</span>
-                <input id="batch-file" type="file" accept=".txt,.csv">
+                <input id="batch-file" type="file" accept=".txt,.csv" />
               </label>
               <div class="toolbar-actions">
-                <button id="batch-submit" type="submit">Run Batch Inference</button>
-                <button id="batch-halt" class="danger hidden" type="button">Halt</button>
+                <button id="batch-submit" type="submit">
+                  Run Batch Inference
+                </button>
+                <button id="batch-halt" class="danger hidden" type="button">
+                  Halt
+                </button>
               </div>
             </div>
           </form>
@@ -148,7 +231,11 @@
           <div id="batch-progress-wrap" class="progress-wrap hidden">
             <div class="progress-meta">
               <span class="status-row-inline">
-                <span id="batch-spinner" class="spinner hidden" aria-hidden="true"></span>
+                <span
+                  id="batch-spinner"
+                  class="spinner hidden"
+                  aria-hidden="true"
+                ></span>
                 <span id="batch-progress-text">Starting…</span>
               </span>
               <span id="batch-progress-counts">0 / 0</span>
@@ -167,8 +254,22 @@
               <div id="batch-metrics" class="metrics-strip"></div>
             </div>
             <div class="toolbar-actions">
-              <button id="export-csv" class="ghost small" type="button" disabled>Download CSV</button>
-              <button id="export-json" class="ghost small" type="button" disabled>Download JSON</button>
+              <button
+                id="export-csv"
+                class="ghost small"
+                type="button"
+                disabled
+              >
+                Download CSV
+              </button>
+              <button
+                id="export-json"
+                class="ghost small"
+                type="button"
+                disabled
+              >
+                Download JSON
+              </button>
             </div>
           </div>
           <div class="table-wrap">
@@ -194,9 +295,13 @@
           <div class="toolbar">
             <div>
               <h2>Recent Predictions</h2>
-              <p id="history-status" class="hint">Loaded from the local serving database.</p>
+              <p id="history-status" class="hint">
+                Loaded from the local serving database.
+              </p>
             </div>
-            <button id="history-refresh" class="ghost small" type="button">Refresh</button>
+            <button id="history-refresh" class="ghost small" type="button">
+              Refresh
+            </button>
           </div>
           <div class="table-wrap">
             <table>
@@ -214,23 +319,55 @@
           </div>
         </section>
       </section>
+
+      <!-- Settings Tab -->
+      <section id="tab-settings" role="tabpanel" class="hidden">
+        <section class="panel" aria-labelledby="settings-title">
+          <h2 id="settings-title">Model Settings</h2>
+          <p class="hint">
+            Choose which model and version to use for single and batch
+            predictions.
+          </p>
+          <div class="settings-grid" aria-label="Model selection">
+            <div class="field-group">
+              <label for="model-select">Model</label>
+              <select id="model-select"></select>
+            </div>
+            <div class="field-group">
+              <label for="version-select">Version</label>
+              <select id="version-select"></select>
+            </div>
+          </div>
+          <p id="model-description" class="hint hidden"></p>
+        </section>
+      </section>
     </div>
 
     <!-- Photo Lightbox Modal -->
-    <div id="photo-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div
+      id="photo-modal"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-title"
+    >
       <div class="modal-card">
         <div class="modal-header">
-          <h3 id="modal-title">Photo</h3>
+          <div>
+            <h3 id="modal-title">Photo</h3>
+            <p class="hint modal-hint">
+              Click anywhere on the photo to zoom into that region. Click again
+              to reset.
+            </p>
+          </div>
           <div class="toolbar-actions">
-            <button class="ghost small zoom-btn" data-zoom="fit" type="button">Fit</button>
-            <button class="ghost small zoom-btn" data-zoom="1" type="button">100%</button>
-            <button class="ghost small zoom-btn" data-zoom="1.5" type="button">150%</button>
-            <button class="ghost small zoom-btn" data-zoom="2" type="button">200%</button>
-            <button id="modal-close" class="secondary small" type="button">Close</button>
+            <button id="modal-close" class="secondary small" type="button">
+              Close
+            </button>
           </div>
         </div>
         <div class="modal-image-viewport">
-          <img id="modal-image" alt="Enhanced observation photo">
+          <img id="modal-image" alt="Enhanced observation photo" />
         </div>
         <div id="modal-attention" class="modal-attention"></div>
       </div>

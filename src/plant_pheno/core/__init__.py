@@ -20,7 +20,15 @@ from .model import (
     build_pipeline_model,
     resolve_start_unfreezed,
 )
-from .pyfunc import PhenologyPyfunc
+
+
+def __getattr__(name: str):
+    if name == "PhenologyPyfunc":
+        from .pyfunc import PhenologyPyfunc
+
+        return PhenologyPyfunc
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 __all__ = [
     "BACKBONE_REGISTRY",

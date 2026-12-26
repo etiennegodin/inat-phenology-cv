@@ -1,3 +1,15 @@
+const API_BASE = (
+  window.INAT_API_BASE ||
+  document.querySelector('meta[name="inat-api-base"]')?.content ||
+  ""
+).replace(/\/+$/, "");
+
+function apiUrl(path) {
+  if (!path) return path;
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${API_BASE}${path}`;
+}
+
 const CLASS_LABELS = {
   Flowering: "Flowering",
   Fruiting: "Fruiting",
@@ -22,14 +34,15 @@ const state = {
 };
 
 // Elements
-const themeToggle = document.querySelector("#theme-toggle");
 const modelSelect = document.querySelector("#model-select");
 const versionSelect = document.querySelector("#version-select");
+const modelDescription = document.querySelector("#model-description");
 const tabButtons = document.querySelectorAll(".tab-btn");
 const tabPanels = {
   single: document.querySelector("#tab-single"),
   batch: document.querySelector("#tab-batch"),
-  history: document.querySelector("#tab-history")
+  history: document.querySelector("#tab-history"),
+  settings: document.querySelector("#tab-settings")
 };
 
 // Single view elements
@@ -73,24 +86,6 @@ const modalTitle = document.querySelector("#modal-title");
 const modalImage = document.querySelector("#modal-image");
 const modalAttention = document.querySelector("#modal-attention");
 const modalClose = document.querySelector("#modal-close");
-const zoomButtons = document.querySelectorAll(".zoom-btn");
-
-// Theme management
-function applyTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme);
-  localStorage.setItem("inat_theme", theme);
-  themeToggle.textContent = theme === "dark" ? "Light mode" : "Dark mode";
-}
-
-const savedTheme =
-  localStorage.getItem("inat_theme") ||
-  (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-applyTheme(savedTheme);
-
-themeToggle.addEventListener("click", () => {
-  const current = document.documentElement.getAttribute("data-theme");
-  applyTheme(current === "dark" ? "light" : "dark");
-});
 
 // Tab management
 function switchTab(tabName) {
@@ -146,6 +141,15 @@ function getSelectedModel() {
 function populateVersionSelect(modelName, preferredVersion = null) {
   versionSelect.replaceChildren();
   const found = state.models.find((m) => m.name === modelName);
+  if (modelDescription) {
+    if (found && found.description) {
+      modelDescription.textContent = found.description;
+      modelDescription.classList.remove("hidden");
+    } else {
+      modelDescription.textContent = "";
+      modelDescription.classList.add("hidden");
+    }
+  }
   if (!found || found.versions.length === 0) {
     const opt = document.createElement("option");
     opt.value = preferredVersion ? String(preferredVersion) : "";
@@ -167,7 +171,7 @@ function populateVersionSelect(modelName, preferredVersion = null) {
 
 async function loadModels() {
   try {
-    const res = await fetch("/api/models");
+    const res = await fetch(apiUrl("/api/models"));
     if (!res.ok) return;
     const data = await res.json();
     state.activeModelName = data.active_model_name;
@@ -217,25 +221,39 @@ function createMetricPill(label, value) {
 }
 
 // Photo Lightbox Modal
-function setModalZoom(zoom) {
-  if (zoom === "fit") {
-    modalImage.style.transform = "scale(1)";
-    modalImage.style.maxWidth = "100%";
-    modalImage.style.maxHeight = "58vh";
-  } else {
-    modalImage.style.maxWidth = "none";
-    modalImage.style.maxHeight = "none";
-    modalImage.style.transform = `scale(${zoom})`;
-  }
+function resetModalZoom() {
+  modalImage.classList.remove("is-zoomed");
+  modalImage.style.transformOrigin = "50% 50%";
+  modalImage.style.transform = "scale(1)";
 }
+
+modalImage.addEventListener("click", (event) => {
+  if (modalImage.classList.contains("is-zoomed")) {
+    resetModalZoom();
+    return;
+  }
+  const rect = modalImage.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const xPct = Math.max(
+    0,
+    Math.min(100, ((event.clientX - rect.left) / rect.width) * 100)
+  );
+  const yPct = Math.max(
+    0,
+    Math.min(100, ((event.clientY - rect.top) / rect.height) * 100)
+  );
+  modalImage.style.transformOrigin = `${xPct.toFixed(1)}% ${yPct.toFixed(1)}%`;
+  modalImage.style.transform = "scale(2.5)";
+  modalImage.classList.add("is-zoomed");
+});
 
 function prefetchFullResPhoto(photo) {
   const cached = state.fullResCache.get(photo.photo_id);
   if (cached) return cached.promise;
 
-  const fullResUrl = `/api/photos/${photo.photo_id}/original`;
+  const fullResUrl = apiUrl(`/api/photos/${photo.photo_id}/original`);
   const entry = {
-    url: photo.image_url,
+    url: apiUrl(photo.image_url),
     width: null,
     height: null,
     promise: null
@@ -264,7 +282,7 @@ async function openPhotoModal(photo, index) {
     ? `${baseTitle} (${resolved.width}×${resolved.height})`
     : baseTitle;
   modalImage.src = resolved.url;
-  setModalZoom("fit");
+  resetModalZoom();
 
   modalAttention.replaceChildren();
   for (const [name, weight] of Object.entries(photo.attention)) {
@@ -290,6 +308,7 @@ async function openPhotoModal(photo, index) {
 }
 
 function closePhotoModal() {
+  resetModalZoom();
   photoModal.classList.add("hidden");
   modalImage.src = "";
 }
@@ -303,9 +322,6 @@ document.addEventListener("keydown", (event) => {
     closePhotoModal();
   }
 });
-for (const btn of zoomButtons) {
-  btn.addEventListener("click", () => setModalZoom(btn.dataset.zoom));
-}
 
 // Observation Metadata & Phenology Histogram
 function renderHistogramSvg(histogram, observedMonth) {
@@ -427,7 +443,7 @@ async function loadObservationMetadata(observationId) {
   document.querySelector("#histogram-container").replaceChildren();
 
   try {
-    const res = await fetch(`/api/observations/${observationId}/metadata`);
+    const res = await fetch(apiUrl(`/api/observations/${observationId}/metadata`));
     if (!res.ok) throw new Error("Metadata unavailable");
     const meta = await res.json();
     document.querySelector("#meta-species").textContent =
@@ -492,7 +508,7 @@ function createPhotoCard(photo, index) {
   const thumbWrap = document.createElement("div");
   thumbWrap.className = "photo-thumb-wrap";
   const image = document.createElement("img");
-  image.src = photo.image_url;
+  image.src = apiUrl(photo.image_url);
   image.alt = `Observation photo ${index + 1}`;
   image.loading = "lazy";
   image.addEventListener("click", () => openPhotoModal(photo, index));
@@ -587,7 +603,7 @@ form.addEventListener("submit", async (event) => {
 
   const { model_name, model_version } = getSelectedModel();
   try {
-    const response = await fetch("/api/predict", {
+    const response = await fetch(apiUrl("/api/predict"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: controller.signal,
@@ -757,7 +773,7 @@ batchForm.addEventListener("submit", async (event) => {
   updateBatchMetrics(rawUrls.length, 0, 0, 0, 0, 0);
 
   try {
-    const response = await fetch("/api/predict/batch", {
+    const response = await fetch(apiUrl("/api/predict/batch"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: controller.signal,
@@ -901,7 +917,7 @@ exportCsvButton.addEventListener("click", () => {
 async function loadHistory() {
   historyStatus.textContent = "Loading recent predictions…";
   try {
-    const res = await fetch("/api/history?limit=30");
+    const res = await fetch(apiUrl("/api/history?limit=30"));
     if (!res.ok) throw new Error("Failed to load history.");
     const data = await res.json();
     historyTableBody.replaceChildren();
@@ -920,7 +936,7 @@ async function loadHistory() {
       if (entry.thumbnail_url) {
         const thumb = document.createElement("img");
         thumb.className = "history-thumb";
-        thumb.src = entry.thumbnail_url;
+        thumb.src = apiUrl(entry.thumbnail_url);
         thumb.alt = `Observation ${entry.observation_id}`;
         thumb.loading = "lazy";
         thumb.onerror = () => thumb.remove();
@@ -947,8 +963,9 @@ async function loadHistory() {
       btn.className = "ghost small";
       btn.textContent = "View";
       btn.addEventListener("click", async () => {
-        const detailUrl =
-          `/api/history/${entry.observation_id}?model_uri=${encodeURIComponent(entry.model_uri)}`;
+        const detailUrl = apiUrl(
+          `/api/history/${entry.observation_id}?model_uri=${encodeURIComponent(entry.model_uri)}`
+        );
         const detailRes = await fetch(detailUrl);
         if (!detailRes.ok) return;
         const detail = await detailRes.json();

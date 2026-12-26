@@ -185,8 +185,15 @@ def test_homepage_contains_prediction_form(app_setup):
         response = client.get("/")
 
     assert response.status_code == 200
-    assert "Observation URL" in response.text
-    assert "Print results" in response.text
+    html = response.text
+    assert "Observation URL" in html
+    assert 'value="https://www.inaturalist.org/observations/231424598"' in html
+    assert "Print results" not in html
+    assert "theme-toggle" not in html
+    assert "zoom-btn" not in html
+    assert 'id="single-stats-details"' in html
+    assert 'id="tab-settings"' in html
+    assert html.index('id="labels-title"') < html.index('id="metadata-section"')
 
 
 def test_photo_cache_prunes_by_age_and_size_but_keeps_protected_photos(tmp_path):

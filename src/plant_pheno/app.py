@@ -16,26 +16,28 @@ from threading import Lock
 from typing import Mapping
 
 import duckdb
-import mlflow
 import numpy as np
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from hydra import compose, initialize_config_dir
-from mlflow import MlflowClient, MlflowException
+from inat_dataset_tools.sql_pipeline.db.adapters.duckdb_adapter import DuckDBAdapter
 from omegaconf import DictConfig
 from pydantic import BaseModel, Field
 
 from .config import CLASS_ORDER, CONFIG_DIR, InferenceParams, IngestPhotosParams
 from .config.hydra_conf import resolved_container
-from .data import DuckDBAdapter
-from .inference import InatInferencePipeline
+from .inference import (
+    InatInferencePipeline,
+    ModelLoadError,
+    ObservationNotPredictableError,
+    PhenologyPredictor,
+)
 from .inference.photo_cache import PhotoCache
-from .inference.pipeline import ObservationNotPredictableError
-from .inference.predictor import PhenologyPredictor
+from .inference.sync import InatDataSynchronizer
 from .inference.urls import parse_observation_url
-from .infra import resolve_uri
 
 DEFAULT_CACHE_MAX_BYTES = 1024**3
 DEFAULT_CACHE_MAX_AGE_DAYS = 7
@@ -49,12 +51,28 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
+class ModelSpec:
+    """Configuration for a web-servable model (local checkpoint or HF Hub)."""
+
+    name: str
+    version: int = 1
+    description: str | None = None
+    checkpoint_path: str | None = None
+    calibration_path: str | None = None
+    hf_repo_id: str | None = None
+    hf_filename: str | None = None
+    hf_calibration_filename: str | None = "calibration.json"
+    hf_revision: str | None = None
+
+
+@dataclass(frozen=True)
 class AppSettings:
     inference_params: InferenceParams
     photo_cache_dir: Path
     photo_cache_max_bytes: int = DEFAULT_CACHE_MAX_BYTES
     photo_cache_max_age_seconds: int = DEFAULT_CACHE_MAX_AGE_DAYS * 24 * 60 * 60
     download_rate: int = DEFAULT_DOWNLOAD_RATE
+    model_specs: tuple[ModelSpec, ...] = ()
 
 
 class PredictionRequest(BaseModel):
@@ -319,10 +337,16 @@ def load_settings(environment: Mapping[str, str] | None = None) -> AppSettings:
             str(data_root / "inference_cache" / "photos"),
         )
     )
+    model_name = environment.get("INAT_APP_MODEL_NAME", predict["model_name"])
+    model_specs = _parse_model_specs(
+        environment=environment,
+        default_name=model_name,
+        default_version=model_version if model_version is not None else 1,
+    )
 
     return AppSettings(
         inference_params=InferenceParams(
-            model_name=environment.get("INAT_APP_MODEL_NAME", predict["model_name"]),
+            model_name=model_name,
             model_version=model_version,
             db_path=environment.get("INAT_APP_DB_PATH", paths["inference_db_path"]),
             photo_target_dir=str(cache_dir),
@@ -332,6 +356,142 @@ def load_settings(environment: Mapping[str, str] | None = None) -> AppSettings:
         photo_cache_max_bytes=cache_max_bytes,
         photo_cache_max_age_seconds=cache_age_days * 24 * 60 * 60,
         download_rate=download_rate,
+        model_specs=model_specs,
+    )
+
+
+def _optional_env(environment: Mapping[str, str], name: str) -> str | None:
+    value = environment.get(name)
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped if stripped else None
+
+
+def _parse_model_specs(
+    environment: Mapping[str, str],
+    default_name: str,
+    default_version: int,
+) -> tuple[ModelSpec, ...]:
+    """Build configured web model specs from ``INAT_APP_MODELS_JSON`` or env vars."""
+    raw_json = _optional_env(environment, "INAT_APP_MODELS_JSON")
+    if raw_json is not None:
+        try:
+            items = json.loads(raw_json)
+        except json.JSONDecodeError as exc:
+            raise ValueError("INAT_APP_MODELS_JSON must be valid JSON.") from exc
+        if not isinstance(items, list) or not items:
+            raise ValueError("INAT_APP_MODELS_JSON must be a non-empty JSON list.")
+        specs: list[ModelSpec] = []
+        for entry in items:
+            if not isinstance(entry, dict) or not entry.get("name"):
+                raise ValueError("Each INAT_APP_MODELS_JSON entry requires 'name'.")
+            specs.append(
+                ModelSpec(
+                    name=str(entry["name"]),
+                    version=int(entry.get("version", 1)),
+                    description=entry.get("description"),
+                    checkpoint_path=entry.get("checkpoint_path"),
+                    calibration_path=entry.get("calibration_path"),
+                    hf_repo_id=entry.get("hf_repo_id"),
+                    hf_filename=entry.get("hf_filename"),
+                    hf_calibration_filename=entry.get(
+                        "hf_calibration_filename", "calibration.json"
+                    ),
+                    hf_revision=entry.get("hf_revision"),
+                )
+            )
+        return tuple(specs)
+
+    hf_cal = environment.get("INAT_APP_HF_CALIBRATION_FILENAME")
+    hf_calibration_filename = (
+        "calibration.json" if hf_cal is None else (hf_cal.strip() or None)
+    )
+    return (
+        ModelSpec(
+            name=default_name,
+            version=default_version,
+            checkpoint_path=_optional_env(environment, "INAT_APP_CHECKPOINT_PATH"),
+            calibration_path=_optional_env(environment, "INAT_APP_CALIBRATION_PATH"),
+            hf_repo_id=_optional_env(environment, "INAT_APP_HF_REPO_ID"),
+            hf_filename=_optional_env(environment, "INAT_APP_HF_FILENAME"),
+            hf_calibration_filename=hf_calibration_filename,
+            hf_revision=_optional_env(environment, "INAT_APP_HF_REVISION"),
+        ),
+    )
+
+
+def list_configured_models(
+    model_specs: tuple[ModelSpec, ...],
+) -> list[RegisteredModelInfo]:
+    """Convert configured ``ModelSpec`` entries into UI-facing model metadata."""
+    by_name: dict[str, list[ModelSpec]] = {}
+    for spec in model_specs:
+        by_name.setdefault(spec.name, []).append(spec)
+
+    results: list[RegisteredModelInfo] = []
+    for name in sorted(by_name, key=str.lower):
+        specs_for_name = sorted(
+            by_name[name], key=lambda item: item.version, reverse=True
+        )
+        description = next(
+            (s.description for s in specs_for_name if s.description), None
+        )
+        results.append(
+            RegisteredModelInfo(
+                name=name,
+                description=description,
+                versions=[ModelVersionInfo(version=s.version) for s in specs_for_name],
+            )
+        )
+    return results
+
+
+def _find_model_spec(
+    model_specs: tuple[ModelSpec, ...],
+    model_name: str,
+    model_version: int | None,
+) -> ModelSpec | None:
+    matching = [s for s in model_specs if s.name == model_name]
+    if not matching:
+        return None
+    if model_version is not None:
+        for spec in matching:
+            if spec.version == model_version:
+                return spec
+        return None
+    return max(matching, key=lambda item: item.version)
+
+
+def _build_predictor_for_spec(
+    model_name: str,
+    model_version: int | None,
+    db_path: str,
+    model_specs: tuple[ModelSpec, ...],
+) -> PhenologyPredictor:
+    spec = _find_model_spec(model_specs, model_name, model_version)
+    if spec is None:
+        if model_specs:
+            raise ModelLoadError(
+                f"Model '{model_name}'"
+                + (f" version {model_version}" if model_version is not None else "")
+                + " is not configured for this web server."
+            )
+        return PhenologyPredictor(
+            model_name=model_name,
+            model_version=model_version,
+            db_path=db_path,
+        )
+    return PhenologyPredictor(
+        model_name=spec.name,
+        model_version=spec.version,
+        db_path=db_path,
+        checkpoint_path=spec.checkpoint_path,
+        calibration_path=spec.calibration_path,
+        hf_repo_id=spec.hf_repo_id,
+        hf_filename=spec.hf_filename,
+        hf_calibration_filename=spec.hf_calibration_filename,
+        hf_revision=spec.hf_revision,
     )
 
 
@@ -342,45 +502,6 @@ def normalize_observation_input(raw_input: str) -> tuple[int, str]:
         obs_id = int(stripped)
         return obs_id, f"https://www.inaturalist.org/observations/{obs_id}"
     return parse_observation_url(stripped)
-
-
-def list_mlflow_models() -> list[RegisteredModelInfo]:
-    """Return registered models and their versions from the MLflow registry."""
-    mlflow.set_tracking_uri(resolve_uri())
-    client = MlflowClient()
-    try:
-        registered = client.search_registered_models()
-    except MlflowException:
-        return []
-
-    results: list[RegisteredModelInfo] = []
-    for rm in registered:
-        try:
-            raw_versions = client.search_model_versions(
-                f"name='{rm.name}'",
-                order_by=["version_number DESC"],
-            )
-        except MlflowException:
-            raw_versions = []
-        versions = [
-            ModelVersionInfo(
-                version=int(v.version),
-                aliases=list(getattr(v, "aliases", None) or []),
-                run_id=getattr(v, "run_id", None),
-                creation_timestamp=getattr(v, "creation_timestamp", None),
-            )
-            for v in raw_versions
-        ]
-        if versions:
-            results.append(
-                RegisteredModelInfo(
-                    name=rm.name,
-                    description=getattr(rm, "description", None) or None,
-                    versions=versions,
-                )
-            )
-    results.sort(key=lambda item: item.name.lower())
-    return results
 
 
 def _photo_ids_for_observation(db_path: str, observation_id: int) -> list[int]:
@@ -597,27 +718,41 @@ def create_app(
 ) -> FastAPI:
     """Create and configure the FastAPI web application."""
     settings = load_settings() if settings is None else settings
-    pipeline = (
-        InatInferencePipeline.from_params(settings.inference_params)
-        if pipeline is None
-        else pipeline
-    )
-    list_models = list_mlflow_models if model_lister is None else model_lister
-    fetch_metadata = (
-        fetch_inat_observation_metadata
-        if metadata_fetcher is None
-        else metadata_fetcher
-    )
     make_predictor = (
         (
-            lambda name, version, db_path: PhenologyPredictor(
-                model_name=name,
-                model_version=version,
-                db_path=db_path,
+            lambda name, version, db_path: _build_predictor_for_spec(
+                name,
+                version,
+                db_path,
+                settings.model_specs,
             )
         )
         if predictor_factory is None
         else predictor_factory
+    )
+    if pipeline is None:
+        default_predictor = make_predictor(
+            settings.inference_params.model_name,
+            settings.inference_params.model_version,
+            settings.inference_params.db_path,
+        )
+        pipeline = InatInferencePipeline(
+            sync=InatDataSynchronizer(
+                db_path=settings.inference_params.db_path,
+                photo_target_dir=settings.inference_params.photo_target_dir,
+                sql_dir=settings.inference_params.sql_dir,
+            ),
+            predictor=default_predictor,
+        )
+    list_models = (
+        (lambda: list_configured_models(settings.model_specs))
+        if model_lister is None
+        else model_lister
+    )
+    fetch_metadata = (
+        fetch_inat_observation_metadata
+        if metadata_fetcher is None
+        else metadata_fetcher
     )
     photo_cache = PhotoCache(
         settings.photo_cache_dir,
@@ -826,7 +961,7 @@ def create_app(
                                 "result": res.model_dump(),
                             }
                         photo_cache.prune(protected_photo_ids=protected_ids)
-                except (ObservationNotPredictableError, MlflowException) as exc:
+                except (ObservationNotPredictableError, ModelLoadError) as exc:
                     for idx, raw_item, _, _ in valid_items:
                         events_by_idx[idx] = {
                             "type": "item",
@@ -846,7 +981,7 @@ def create_app(
                             "status": "ok",
                             "result": res.model_dump(),
                         }
-                    except (ObservationNotPredictableError, MlflowException) as exc:
+                    except (ObservationNotPredictableError, ModelLoadError) as exc:
                         events_by_idx[idx] = {
                             "type": "item",
                             "index": idx,
@@ -873,6 +1008,16 @@ def create_app(
         description="Run the local phenology model for iNaturalist observations.",
         lifespan=lifespan,
     )
+    cors_origins_raw = os.environ.get("INAT_APP_CORS_ORIGINS", "").strip()
+    if cors_origins_raw:
+        origins = [o.strip() for o in cors_origins_raw.split(",") if o.strip()]
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_credentials=False,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
     if _STATIC_DIR.exists():
         application.mount(
             "/static",
@@ -912,7 +1057,7 @@ def create_app(
             )
         except ObservationNotPredictableError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except MlflowException as exc:
+        except ModelLoadError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @application.post("/api/predict/batch")
