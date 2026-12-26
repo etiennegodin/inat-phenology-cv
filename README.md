@@ -3,14 +3,13 @@
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![License: MIT](https://img.shields.io/badge/Code%20License-MIT-green.svg)](LICENSE)
-
-<!-- Uncomment once #6 is live:
 [![Hugging Face Space](https://img.shields.io/badge/%F0%9F%A4%97%20Live%20Demo-HF%20Space-FFD21E)](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv)
--->
 
 End-to-end computer vision pipeline for classifying plant phenology (**Flowering**, **Fruiting**, **Flower Budding**) from multi-photo iNaturalist observations, built on a custom **106,634-observation / 173,675-photo** benchmark I curated from raw GBIF records.
 
-Covers the full ML lifecycle in a modular Python system: a DuckDB/SQL curation and photo-ingestion pipeline with leak-free splits, a custom 16-bit embedding cache for fast single-GPU experiments, Hydra/MLflow/Optuna training orchestration, out-of-distribution (OOD) statistical evaluation, and CLI / FastAPI URL-to-prediction serving.
+Covers the full ML lifecycle in a modular Python system: a DuckDB/SQL curation and photo-ingestion pipeline with leak-free splits, a custom 16-bit embedding cache for fast single-GPU experiments, Hydra/MLflow/Optuna training orchestration, out-of-distribution (OOD) statistical evaluation.
+
+**Try the live demo:** [Plant Phenology Predictor on Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv) — an AI-assisted web UI and Modal/HF Spaces hosting wrapper around the core inference pipeline so anyone can score an iNaturalist observation with BioCLIP 2 or DINOv3.
 
 <!-- TODO (Issue #7): add observation-bag example above plot, e.g. docs/figs/attention_example.png -->
 
@@ -178,11 +177,11 @@ python -m plant_pheno.data.gbif_dataset generate \
 - Controlled backbone × aggregator benchmark (`BioCLIP`, `BioCLIP 2`, `DINOv3` × `CLAM-MB`, `Cross-Attention`)
 - Three-rung no-pixel baseline ladder (`Global`, `Species Prior` taxonomic backoff, `Metadata GBM`) + within-species PR-AUC diagnostic
 - Paired observer-level cluster bootstrap 95% CIs across all 6 test/OOD splits
+- Live interactive demo on [Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv) — AI-assisted web UI and Modal hosting wrapper around the core inference pipeline (Issue `#6`)
 
 **Next:**
 
 - Post-hoc probability calibration (Platt scaling) and locked `val` per-class operating thresholds (Issue `#5`)
-- Live interactive FastAPI demo on Hugging Face Spaces (WIP on `webapp` branch, Issue `#6`)
 - Future / `v2` backlog: qualitative error analysis & CLAM-MB attention gallery (Issue `#7`), commercial-safe `CC0`/`CC-BY` dataset without the Québec species filter (Issue `#9`), non-North-America floristic OOD stress test (Issue `#10`), and knowledge distillation to a compact student backbone (Issue `#11`)
 
 ## Limitations

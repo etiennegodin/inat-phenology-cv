@@ -4,6 +4,8 @@ Inference takes a registered model and turns iNaturalist observations into valid
 
 The browser app is an optional install profile: `pip install -e ".[app]"`. It uses FastAPI and Uvicorn and serves the page and API from the same origin.
 
+> **Scope note:** The core focus of this project is the data pipeline, multi-instance vision modeling, evaluation, and inference pipeline (`src/plant_pheno/inference/`). The web UI (`src/plant_pheno/web/`), FastAPI wrapper (`src/plant_pheno/app.py`), and Modal/HF Spaces deployment scaffolding (`modal_app.py`, `scripts/deploy_hf_space.py`) were built with AI assistance to make the models easy to try live.
+
 ## Scoring pipeline
 
 1. Fetch observation metadata and photo IDs from iNaturalist.
@@ -52,9 +54,8 @@ Predictions and attention weights use composite primary keys, `(observation_id, 
 
 ## Status
 
-CLI inference works end to end: a registered model takes an iNaturalist URL and returns per-class phenology predictions and attention weights.
+CLI inference works end to end: a registered model takes an iNaturalist URL and returns per-class phenology predictions and attention weights. A live web demo is hosted on [Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv) (Static Space frontend calling a serverless Modal T4 GPU backend serving BioCLIP 2 and DINOv3).
 
 **Next:**
 
 - Post-hoc probability calibration (Platt scaling) and locked `val` per-class operating thresholds (Issue `#5`), persisted alongside the model artifact.
-- Hosting an interactive FastAPI/Uvicorn demo on Hugging Face Spaces (WIP on the `webapp` branch, Issue `#6`).
