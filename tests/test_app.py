@@ -191,7 +191,9 @@ def test_homepage_contains_prediction_form(app_setup):
     assert "Print results" not in html
     assert "theme-toggle" not in html
     assert "zoom-btn" not in html
-    assert 'id="single-stats-details"' in html
+    assert "single-stats-details" not in html
+    assert "github.com/etiennegodin/inat-phenology-cv" in html
+    assert "Model Performance" in html
     assert 'id="model-status-banner"' in html
     assert 'id="model-load-spinner"' in html
     assert 'id="tab-settings"' in html

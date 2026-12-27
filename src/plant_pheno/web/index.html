@@ -16,23 +16,45 @@
             with photo-level attention.
           </p>
         </div>
-        <div
-          id="model-status-banner"
-          class="model-status-banner is-loading"
-          role="status"
-          aria-live="polite"
-        >
-          <span
-            id="model-load-spinner"
-            class="spinner"
-            aria-hidden="true"
-          ></span>
-          <span
-            id="model-status-dot"
-            class="status-dot hidden"
-            aria-hidden="true"
-          ></span>
-          <span id="model-status-text">Loading model…</span>
+        <div class="header-right">
+          <div
+            id="model-status-banner"
+            class="model-status-banner is-loading"
+            role="status"
+            aria-live="polite"
+          >
+            <span
+              id="model-load-spinner"
+              class="spinner"
+              aria-hidden="true"
+            ></span>
+            <span
+              id="model-status-dot"
+              class="status-dot hidden"
+              aria-hidden="true"
+            ></span>
+            <span id="model-status-text">Loading model…</span>
+          </div>
+          <a
+            class="github-link"
+            href="https://github.com/etiennegodin/inat-phenology-cv"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="View source on GitHub"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              width="16"
+              height="16"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path
+                d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+              />
+            </svg>
+            <span>GitHub</span>
+          </a>
         </div>
       </header>
 
@@ -121,18 +143,6 @@
                   Prediction for observation <span id="observation-id"></span>
                 </h2>
               </div>
-              <p>
-                <a
-                  id="observation-link"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  >Open observation on iNaturalist</a
-                >
-              </p>
-              <details id="single-stats-details" class="stats-details">
-                <summary>Details</summary>
-                <div id="single-metrics" class="metrics-strip"></div>
-              </details>
             </div>
             <div class="toolbar-actions">
               <button
@@ -150,12 +160,7 @@
             aria-labelledby="labels-title"
           >
             <div class="labels-column">
-              <h2 id="labels-title">Phenology labels</h2>
-              <p class="hint">
-                Scores are model outputs, not calibrated probabilities. A label
-                is shown as predicted when its score meets the model's
-                threshold.
-              </p>
+              <h2 id="labels-title" class="sr-only">Phenology labels</h2>
               <div id="labels" class="labels"></div>
             </div>
             <div class="summary-right-column">
@@ -166,20 +171,25 @@
                 aria-label="Observation metadata"
               >
                 <h3>Observation Metadata</h3>
-                <p id="meta-species" class="species-heading">
-                  Loading species info…
+                <p class="meta-species-row">
+                  <span id="meta-species" class="species-heading"
+                    >Loading species info…</span
+                  >
+                  <span id="meta-common" class="meta"></span>
                 </p>
-                <p id="meta-common" class="meta"></p>
-                <dl class="meta-facts">
-                  <div>
-                    <dt>Observed on</dt>
-                    <dd id="meta-date">—</dd>
-                  </div>
-                  <div>
-                    <dt>Location</dt>
-                    <dd id="meta-place">—</dd>
-                  </div>
-                </dl>
+                <p class="meta-sub-row">
+                  <span id="meta-date" class="meta">—</span>
+                  <span class="meta-sep" aria-hidden="true">·</span>
+                  <span id="meta-place" class="meta">—</span>
+                </p>
+                <p class="meta-link-row">
+                  <a
+                    id="observation-link"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >Open observation on iNaturalist</a
+                  >
+                </p>
               </article>
             </div>
           </section>
@@ -371,6 +381,66 @@ https://www.inaturalist.ca/observations/303786110</textarea
             </div>
           </div>
           <p id="model-description" class="hint hidden"></p>
+        </section>
+
+        <section class="panel" aria-labelledby="perf-title">
+          <div class="toolbar">
+            <div>
+              <h2 id="perf-title">Model Performance</h2>
+              <p class="hint">
+                Macro PR-AUC Normalized Excess on
+                <code>gbif_cv_pheno_v1</code> (0.0 = class prevalence, 1.0 =
+                perfect; 3-seed mean ± std for pooled splits).
+              </p>
+            </div>
+            <a
+              class="hint"
+              href="https://github.com/etiennegodin/inat-phenology-cv/blob/main/docs/results.md"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Full results ↗</a
+            >
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th>Test (ID)</th>
+                  <th>Geo OOD (1–4)</th>
+                  <th>Unseen Species</th>
+                  <th>Within-Sp. Test</th>
+                  <th>Within-Sp. Unseen</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>BioCLIP 2 (1-block, CLAM-MB)</strong></td>
+                  <td><strong>0.828 ± 0.001</strong></td>
+                  <td><strong>0.788 ± 0.001</strong></td>
+                  <td><strong>0.705 ± 0.009</strong></td>
+                  <td><strong>0.815</strong></td>
+                  <td><strong>0.667</strong></td>
+                </tr>
+                <tr>
+                  <td>DINOv3 (frozen, Cross-Attn)</td>
+                  <td>0.795 ± 0.004</td>
+                  <td>0.753 ± 0.003</td>
+                  <td>0.699 ± 0.005</td>
+                  <td>0.784</td>
+                  <td>0.638</td>
+                </tr>
+                <tr class="baseline-row">
+                  <td>Metadata GBM (no pixels)</td>
+                  <td>0.706</td>
+                  <td>0.606</td>
+                  <td>0.226</td>
+                  <td>0.662</td>
+                  <td>0.257</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </section>
       </section>
     </div>

@@ -60,7 +60,6 @@ const statusElement = document.querySelector("#status");
 const errorElement = document.querySelector("#error");
 const resultsElement = document.querySelector("#results");
 const backButton = document.querySelector("#back-button");
-const singleMetrics = document.querySelector("#single-metrics");
 const metadataSection = document.querySelector("#metadata-section");
 const histogramSection = document.querySelector("#histogram-section");
 
@@ -435,12 +434,12 @@ function renderHistogramSvg(histogram, observedMonth) {
     return;
   }
 
-  const width = 560;
-  const height = 180;
-  const padLeft = 36;
+  const width = 840;
+  const height = 116;
+  const padLeft = 38;
   const padRight = 10;
-  const padTop = 18;
-  const padBottom = 26;
+  const padTop = 16;
+  const padBottom = 22;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
@@ -456,16 +455,17 @@ function renderHistogramSvg(histogram, observedMonth) {
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
 
   const monthWidth = plotW / 12;
-  const barWidth = Math.max(3, (monthWidth - 8) / 3);
+  const barWidth = Math.min(9, Math.max(3, (monthWidth - 22) / 3));
+  const groupWidth = barWidth * 3;
 
   // Highlight observed month band
   if (observedMonth && observedMonth >= 1 && observedMonth <= 12) {
     const mx = padLeft + (observedMonth - 1) * monthWidth;
     const highlight = document.createElementNS(svgNS, "rect");
-    highlight.setAttribute("x", String(mx + 1));
-    highlight.setAttribute("y", String(padTop - 4));
-    highlight.setAttribute("width", String(monthWidth - 2));
-    highlight.setAttribute("height", String(plotH + 6));
+    highlight.setAttribute("x", String(mx + 2));
+    highlight.setAttribute("y", String(padTop - 3));
+    highlight.setAttribute("width", String(monthWidth - 4));
+    highlight.setAttribute("height", String(plotH + 5));
     highlight.setAttribute("rx", "4");
     highlight.setAttribute("fill", "var(--accent-soft)");
     highlight.setAttribute("stroke", "var(--accent)");
@@ -474,7 +474,7 @@ function renderHistogramSvg(histogram, observedMonth) {
 
     const markerText = document.createElementNS(svgNS, "text");
     markerText.setAttribute("x", String(mx + monthWidth / 2));
-    markerText.setAttribute("y", "11");
+    markerText.setAttribute("y", "10");
     markerText.setAttribute("text-anchor", "middle");
     markerText.setAttribute("font-size", "9");
     markerText.setAttribute("font-weight", "700");
@@ -493,10 +493,10 @@ function renderHistogramSvg(histogram, observedMonth) {
   svg.append(baseline);
 
   const maxLabel = document.createElementNS(svgNS, "text");
-  maxLabel.setAttribute("x", String(padLeft - 4));
+  maxLabel.setAttribute("x", String(padLeft - 5));
   maxLabel.setAttribute("y", String(padTop + 8));
   maxLabel.setAttribute("text-anchor", "end");
-  maxLabel.setAttribute("font-size", "9");
+  maxLabel.setAttribute("font-size", "10");
   maxLabel.setAttribute("fill", "var(--text-muted)");
   maxLabel.textContent = String(maxVal);
   svg.append(maxLabel);
@@ -508,14 +508,14 @@ function renderHistogramSvg(histogram, observedMonth) {
   ];
 
   for (let m = 0; m < 12; m++) {
-    const groupX = padLeft + m * monthWidth + 4;
+    const groupX = padLeft + m * monthWidth + (monthWidth - groupWidth) / 2;
     series.forEach((s, sIdx) => {
       const val = s.values[m] || 0;
       const barH = (val / maxVal) * plotH;
       const rect = document.createElementNS(svgNS, "rect");
       rect.setAttribute("x", String(groupX + sIdx * barWidth));
       rect.setAttribute("y", String(padTop + plotH - barH));
-      rect.setAttribute("width", String(Math.max(2, barWidth - 1)));
+      rect.setAttribute("width", String(Math.max(2, barWidth - 1.5)));
       rect.setAttribute("height", String(barH));
       rect.setAttribute("rx", "1.5");
       rect.setAttribute("fill", s.color);
@@ -524,9 +524,9 @@ function renderHistogramSvg(histogram, observedMonth) {
 
     const label = document.createElementNS(svgNS, "text");
     label.setAttribute("x", String(padLeft + m * monthWidth + monthWidth / 2));
-    label.setAttribute("y", String(height - 7));
+    label.setAttribute("y", String(height - 6));
     label.setAttribute("text-anchor", "middle");
-    label.setAttribute("font-size", "10");
+    label.setAttribute("font-size", "10.5");
     label.setAttribute("fill", "var(--text-muted)");
     label.textContent = MONTH_NAMES[m];
     svg.append(label);
@@ -731,20 +731,12 @@ function renderFeaturedPhoto(data) {
   container.classList.remove("hidden");
 }
 
-function renderPredictionResult(data, elapsedSeconds = null) {
+function renderPredictionResult(data) {
   document.querySelector("#observation-id").textContent = `#${data.observation_id}`;
   const observationLink = document.querySelector("#observation-link");
   observationLink.href = data.observation_url;
 
   const photoCount = data.photos ? data.photos.length : 0;
-  const pills = [
-    createMetricPill("Model", `${data.model_name} (v${data.model_version})`),
-    createMetricPill("Photos", String(photoCount))
-  ];
-  if (elapsedSeconds !== null) {
-    pills.push(createMetricPill("Elapsed", `${elapsedSeconds.toFixed(2)}s`));
-  }
-  singleMetrics.replaceChildren(...pills);
 
   const labels = document.querySelector("#labels");
   labels.replaceChildren(...data.labels.map(createLabelCard));
@@ -808,8 +800,7 @@ form.addEventListener("submit", async (event) => {
     if (!response.ok) {
       throw new Error(data.detail ?? "Prediction failed. Please try again.");
     }
-    const elapsedSec = (performance.now() - t0) / 1000;
-    renderPredictionResult(data, elapsedSec);
+    renderPredictionResult(data);
     statusElement.textContent = "Prediction complete.";
   } catch (error) {
     if (error.name === "AbortError") {
