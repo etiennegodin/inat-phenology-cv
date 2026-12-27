@@ -1,4 +1,5 @@
 import pandas as pd
+import pytest
 
 from plant_pheno.config import ANGIOSPERMAE_ID
 from plant_pheno.data import DuckDBAdapter
@@ -30,11 +31,21 @@ def test_format_observation_ids_accepts_single_and_multiple_urls(tmp_path):
     synchronizer = InatDataSynchronizer("unused.duckdb", str(tmp_path), "unused")
 
     assert synchronizer._format_observations_ids(
-        ["https://www.inaturalist.org/observations/12", "https://example/34"]
+        [
+            "https://www.inaturalist.org/observations/12",
+            "https://www.inaturalist.ca/observations/34",
+        ]
     ) == [12, 34]
     assert synchronizer._format_observations_ids(
         ["https://www.inaturalist.org/observations/56"]
     ) == [56]
+
+
+def test_format_observation_ids_rejects_non_inaturalist_urls(tmp_path):
+    synchronizer = InatDataSynchronizer("unused.duckdb", str(tmp_path), "unused")
+
+    with pytest.raises(ValueError, match="iNaturalist"):
+        synchronizer._format_observations_ids(["https://example/34"])
 
 
 def test_filter_local_photos_returns_missing_and_updates_downloaded_flags(tmp_path):

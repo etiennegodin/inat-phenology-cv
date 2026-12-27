@@ -3,12 +3,13 @@
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![License: MIT](https://img.shields.io/badge/Code%20License-MIT-green.svg)](LICENSE)
-
-<!-- Uncomment once #6 is live:
 [![Hugging Face Space](https://img.shields.io/badge/%F0%9F%A4%97%20Live%20Demo-HF%20Space-FFD21E)](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv)
--->
 
-Multi-image, multi-label plant phenology classification from iNaturalist photos. I built this end to end as a computer vision and ML engineering portfolio project—from leak-free GBIF dataset curation and hardware-aware embedding caching to out-of-distribution (OOD) evaluation, statistical testing, and inference.
+End-to-end computer vision pipeline for classifying plant phenology (**Flowering**, **Fruiting**, **Flower Budding**) from multi-photo iNaturalist observations, built on a custom **106,634-observation / 173,675-photo** benchmark I curated from raw GBIF records.
+
+Covers the full ML lifecycle in a modular Python system: a DuckDB/SQL curation and photo-ingestion pipeline with leak-free splits, a custom 16-bit embedding cache for fast single-GPU experiments, Hydra/MLflow/Optuna training orchestration, out-of-distribution (OOD) statistical evaluation.
+
+**Try the live demo:** [Plant Phenology Predictor on Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv) — an AI-assisted web UI and Modal/HF Spaces hosting wrapper around the core inference pipeline so anyone can score an iNaturalist observation with BioCLIP 2 or DINOv3.
 
 <!-- TODO (Issue #7): add observation-bag example above plot, e.g. docs/figs/attention_example.png -->
 
@@ -16,9 +17,10 @@ Multi-image, multi-label plant phenology classification from iNaturalist photos.
 
 ## Highlights
 
-- **Multi-photo observation bags at scale:** Predicts three co-occurring phenology labels (**Flowering**, **Fruiting**, **Flower Budding**) from variable-length photo bags (~1.6 photos/obs) across **106,634 observations / 173,675 reconciled photos**.
-- **Pixels add large OOD gains over metadata:** Vision finalists outperform a metadata-only LightGBM baseline (date, coordinates, ecoregion, taxonomy) by **+0.09 to +0.18** macro PR-AUC normalized excess on seen species and **+0.47 to +0.48** on unseen species (`test_species`).
-- **BioCLIP 2 wins 5 of 6 test splits and ties on unseen species:** **BioCLIP 2** (top 1 block unfrozen + CLAM-MB) significantly beats **DINOv3** (frozen + patch Cross-Attention, 3.5× smaller at 86.7M vs. 305.1M params) on `test` and all four geographic OOD splits, and ties on pooled `test_species` while keeping a +0.029 margin within unseen species.
+- **Custom-curated multi-photo benchmark (`gbif_cv_pheno_v1`):** Built from raw GBIF exports into **106,634 variable-length photo bags** (~1.6 photos/obs, **173,675 reconciled photos**) across observer-disjoint core splits, four geographic OOD rings, and 26 held-out plant genera (`test_species`).
+- **End-to-end ML pipeline & FastAPI serving:** Modular package (`plant_pheno` + [`inat_dataset_tools`](external/inat_dataset_tools/README.md)) covering DuckDB/SQL data staging, variable-bag batch sampling, Hydra/MLflow tracking, `pytest` coverage, and lightweight CLI / FastAPI inference (`pip install -e .` vs. `.[app]` / `.[train]`).
+- **Fast single-GPU ablations via 16-bit token caching:** Crash-resumable sharded `bfloat16`/`float16` memmap cache (`plant_pheno.cache`) stores frozen or intermediate transformer tokens (`cache_to_layer=k`), making 173k-photo multi-seed sweeps practical on a single GPU.
+- **Strong OOD generalization:** **BioCLIP 2** (top 1 block unfrozen + CLAM-MB) reaches **0.828** macro PR-AUC normalized excess (**0.858** raw PR-AUC) on held-out observers, beats **DINOv3** (frozen + patch Cross-Attention, 3.5× smaller) on **5 of 6 test splits**, and outperforms a metadata-only LightGBM baseline by **+0.09 to +0.18** on seen species and **+0.48** on unseen species.
 
 ---
 
@@ -82,16 +84,18 @@ _Pre-reconciliation DuckDB counts (106,634 observations, 173,709 photo links); 3
 
 ---
 
-## How It Works
+## System & Pipeline Architecture
 
-- **Backbone:** Swappable pretrained vision encoders (**BioCLIP**, **BioCLIP 2**, **DINOv3**), with selective top-$k$ transformer block unfreezing and `.pth` checkpoint reloading.
-- **Multi-photo aggregation:**
-  - **CLAM-MB (MIL):** Class-specific attention branches and classifier heads sharing one backbone pass; attention weights show which photos in an observation drove each prediction.
-  - **Patch Cross-Attention:** Combines spatial patch tokens across all photos in a bag—especially effective for frozen dense encoders like DINOv3.
-- **Sharded embedding cache (`plant_pheno.cache`):** Stores full-depth CLS/patch embeddings or intermediate transformer tokens (`cache_to_layer=k`) in byte-bounded 2-byte (`bfloat16`/`float16`) memmap shards with a crash-resumable index keyed by backbone, weights, transforms, and manifest hash—making multi-seed ablations practical on Colab L4 GPUs.
-- **Outputs:** Three independent sigmoid heads trained with `pos_weight`, early-stopped on `pr_norm_excess`, with per-observation predictions logged to DuckDB + Parquet for bootstrap and calibration analysis.
+- **1. Data curation & leak-free split engine (`plant_pheno.data`, `inat_dataset_tools`):** DuckDB SQL staging over raw GBIF exports, deterministic `StratifiedGroupKFold` observer-disjoint partitioning, multi-directory photo ingestion/reconciliation, and versioned Parquet + Hugging Face Hub snapshot packaging.
+- **2. Sharded embedding & intermediate-token cache (`plant_pheno.cache`):** Byte-bounded 2-byte (`bfloat16`/`float16`) memmap shards with a crash-resumable index keyed by backbone, weights hash, preprocessing signature, and manifest hash. Supports both frozen feature caching and partial transformer unfreezing from layer $k$ (`cache_to_layer=k`).
+- **3. Variable-bag training & experiment engine (`plant_pheno.core`, `plant_pheno.train`, `plant_pheno.tune`):**
+  - **Swappable backbones:** **BioCLIP**, **BioCLIP 2**, and **DINOv3** with selective top-$k$ block unfreezing and `.pth` checkpoint reloading.
+  - **Multi-photo aggregation:** Class-specific **CLAM-MB** attention MIL (producing interpretable per-photo attention weights) and spatial **Patch Cross-Attention** across variable-length bags, fed by a deterministic photo-budgeted `MaxImagesBatchSampler`.
+  - **Orchestration:** Composable Hydra configs (`local` / `colab`), `pos_weight` multi-label BCE with `pr_norm_excess` early stopping, MLflow tracking/registration, and Optuna hyperparameter search.
+- **4. Statistical evaluation store (`plant_pheno.evaluation`):** Single-split and OOD evaluation pipeline logging scalar metrics to DuckDB and per-observation logits/probabilities to Parquet for hierarchical baseline comparisons, within-species diagnostics, and paired cluster bootstrapping.
+- **5. Decoupled inference & web serving (`plant_pheno.inference`, `plant_pheno.web`):** Lightweight default install (`pip install -e .`) that fetches any iNaturalist observation URL, validates/caches photos locally, and serves predictions + attention weights via CLI or FastAPI (`inat-phenology-app`).
 
-Package layout and system design are documented in [docs/architecture.md](docs/architecture.md).
+Package layout and design trade-offs are documented in [docs/architecture.md](docs/architecture.md).
 
 ---
 
@@ -108,9 +112,6 @@ pip install -e "external/inat_dataset_tools[client,sql]"
 
 # inference only (default): load a registered model and score observations
 pip install -e .
-
-# local browser app and API
-pip install -e ".[app]"
 
 # local browser app and API
 pip install -e ".[app]"
@@ -135,29 +136,6 @@ torch_pipe command=predict \
   predict.model_name=cv_pheno_bioclip2 \
   predict.urls=["https://www.inaturalist.ca/observations/303786110"]
 ```
-
-By default, `predict` uses the latest registered version for the specified
-`predict.model_name`. Set `predict.model_version=<number>` to pin a specific
-version.
-
-<!-- TODO: replace with the exact predict example, including the URL argument. -->
-
-**Local browser app** (needs `[app]`): the app serves a small browser UI and JSON API
-around the same inference pipeline. It accepts one iNaturalist observation URL at
-a time and does not post annotations.
-
-```bash
-export MLFLOW_TRACKING_URI=http://localhost:5000
-inat-phenology-app
-# Open http://127.0.0.1:8000
-```
-
-The app binds to `127.0.0.1` by default and keeps model artifacts and the inference
-DuckDB on local disk. See [inference and deployment](docs/inference-and-deployment.md)
-for path overrides, photo-cache limits, and hosting considerations.
-
-**Training, caching, and experiments** (needs `[train]`):
-**Caching, training, and evaluation** (`[train]`):
 
 ```bash
 torch_pipe command=cache model.backbone=bioclip2 dataset.cache.enable=true
@@ -199,11 +177,11 @@ python -m plant_pheno.data.gbif_dataset generate \
 - Controlled backbone × aggregator benchmark (`BioCLIP`, `BioCLIP 2`, `DINOv3` × `CLAM-MB`, `Cross-Attention`)
 - Three-rung no-pixel baseline ladder (`Global`, `Species Prior` taxonomic backoff, `Metadata GBM`) + within-species PR-AUC diagnostic
 - Paired observer-level cluster bootstrap 95% CIs across all 6 test/OOD splits
+- Live interactive demo on [Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv) — AI-assisted web UI and Modal hosting wrapper around the core inference pipeline (Issue `#6`)
 
 **Next:**
 
 - Post-hoc probability calibration (Platt scaling) and locked `val` per-class operating thresholds (Issue `#5`)
-- Live interactive FastAPI demo on Hugging Face Spaces (WIP on `webapp` branch, Issue `#6`)
 - Future / `v2` backlog: qualitative error analysis & CLAM-MB attention gallery (Issue `#7`), commercial-safe `CC0`/`CC-BY` dataset without the Québec species filter (Issue `#9`), non-North-America floristic OOD stress test (Issue `#10`), and knowledge distillation to a compact student backbone (Issue `#11`)
 
 ## Limitations
