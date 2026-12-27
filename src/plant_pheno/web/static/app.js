@@ -62,6 +62,7 @@ const resultsElement = document.querySelector("#results");
 const backButton = document.querySelector("#back-button");
 const singleMetrics = document.querySelector("#single-metrics");
 const metadataSection = document.querySelector("#metadata-section");
+const histogramSection = document.querySelector("#histogram-section");
 
 // Batch view elements
 const batchForm = document.querySelector("#batch-form");
@@ -221,11 +222,7 @@ async function ensureModelLoaded(modelName, modelVersion) {
       const data = await res.json();
       const resolvedLabel = `${data.model_name}${data.model_version ? ` (v${data.model_version})` : ""}`;
       state.loadedModelKey = modelKey(data.model_name, data.model_version);
-      const timing =
-        !data.already_loaded && data.load_seconds >= 0.1
-          ? ` (loaded in ${data.load_seconds.toFixed(1)}s)`
-          : "";
-      setModelStatus("ready", `Ready: ${resolvedLabel}${timing}`);
+      setModelStatus("ready", `Ready: ${resolvedLabel}`);
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Could not load model.";
       setModelStatus("error", msg);
@@ -308,31 +305,50 @@ function createMetricPill(label, value) {
 }
 
 // Photo Lightbox Modal
+let isModalZooming = false;
+let modalZoomRect = null;
+
 function resetModalZoom() {
+  isModalZooming = false;
+  modalZoomRect = null;
   modalImage.classList.remove("is-zoomed");
   modalImage.style.transformOrigin = "50% 50%";
   modalImage.style.transform = "scale(1)";
 }
 
-modalImage.addEventListener("click", (event) => {
-  if (modalImage.classList.contains("is-zoomed")) {
-    resetModalZoom();
-    return;
-  }
-  const rect = modalImage.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
+function updateModalZoomOrigin(clientX, clientY) {
+  if (!modalZoomRect || !modalZoomRect.width || !modalZoomRect.height) return;
   const xPct = Math.max(
     0,
-    Math.min(100, ((event.clientX - rect.left) / rect.width) * 100)
+    Math.min(100, ((clientX - modalZoomRect.left) / modalZoomRect.width) * 100)
   );
   const yPct = Math.max(
     0,
-    Math.min(100, ((event.clientY - rect.top) / rect.height) * 100)
+    Math.min(100, ((clientY - modalZoomRect.top) / modalZoomRect.height) * 100)
   );
   modalImage.style.transformOrigin = `${xPct.toFixed(1)}% ${yPct.toFixed(1)}%`;
+}
+
+modalImage.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  event.preventDefault();
+  modalZoomRect = modalImage.getBoundingClientRect();
+  if (!modalZoomRect.width || !modalZoomRect.height) return;
+  isModalZooming = true;
+  modalImage.setPointerCapture?.(event.pointerId);
+  updateModalZoomOrigin(event.clientX, event.clientY);
   modalImage.style.transform = "scale(2.5)";
   modalImage.classList.add("is-zoomed");
 });
+
+modalImage.addEventListener("pointermove", (event) => {
+  if (!isModalZooming) return;
+  updateModalZoomOrigin(event.clientX, event.clientY);
+});
+
+modalImage.addEventListener("pointerup", resetModalZoom);
+modalImage.addEventListener("pointercancel", resetModalZoom);
+modalImage.addEventListener("lostpointercapture", resetModalZoom);
 
 function prefetchFullResPhoto(photo) {
   const cached = state.fullResCache.get(photo.photo_id);
@@ -365,9 +381,7 @@ function prefetchFullResPhoto(photo) {
 async function openPhotoModal(photo, index) {
   const baseTitle = `Photo ${index + 1} (#${photo.photo_id})`;
   const resolved = await prefetchFullResPhoto(photo);
-  modalTitle.textContent = resolved.width
-    ? `${baseTitle} (${resolved.width}×${resolved.height})`
-    : baseTitle;
+  modalTitle.textContent = baseTitle;
   modalImage.src = resolved.url;
   resetModalZoom();
 
@@ -523,6 +537,7 @@ function renderHistogramSvg(histogram, observedMonth) {
 
 async function loadObservationMetadata(observationId) {
   metadataSection.classList.remove("hidden");
+  histogramSection?.classList.remove("hidden");
   document.querySelector("#meta-species").textContent = "Loading species info…";
   document.querySelector("#meta-common").textContent = "";
   document.querySelector("#meta-date").textContent = "—";
@@ -635,6 +650,87 @@ function createPhotoCard(photo, index) {
   return card;
 }
 
+function selectPrimaryPhoto(data) {
+  if (!data.photos || data.photos.length === 0) return null;
+  const predictedNames = (data.labels || [])
+    .filter((l) => l.predicted)
+    .map((l) => l.name);
+  const targetNames =
+    predictedNames.length > 0
+      ? predictedNames
+      : (data.labels || []).map((l) => l.name);
+
+  let bestIndex = 0;
+  let bestWeight = -1;
+  let bestLabel = null;
+  data.photos.forEach((photo, idx) => {
+    const attention = photo.attention || {};
+    for (const name of targetNames) {
+      const weight = Number(attention[name] ?? -1);
+      if (weight > bestWeight) {
+        bestWeight = weight;
+        bestIndex = idx;
+        bestLabel = name;
+      }
+    }
+  });
+  return {
+    photo: data.photos[bestIndex],
+    index: bestIndex,
+    topLabel: bestLabel,
+    topWeight: bestWeight
+  };
+}
+
+function renderFeaturedPhoto(data) {
+  const container = document.querySelector("#featured-photo");
+  if (!container) return;
+  const primary = selectPrimaryPhoto(data);
+  if (!primary) {
+    container.replaceChildren();
+    container.classList.add("hidden");
+    return;
+  }
+
+  const { photo, index, topLabel, topWeight } = primary;
+  const card = document.createElement("article");
+  card.className = "featured-photo-card";
+
+  const header = document.createElement("div");
+  header.className = "featured-photo-header";
+  const heading = document.createElement("h3");
+  heading.textContent =
+    data.photos.length > 1 ? "Key deciding photo" : "Observation photo";
+  header.append(heading);
+  if (data.photos.length > 1 && topLabel && topWeight >= 0) {
+    const badge = document.createElement("span");
+    badge.className = "badge badge-present";
+    const labelText = CLASS_LABELS[topLabel] ?? topLabel;
+    badge.textContent = `Photo ${index + 1} · ${labelText} ${(topWeight * 100).toFixed(0)}%`;
+    header.append(badge);
+  }
+  card.append(header);
+
+  const thumbWrap = document.createElement("div");
+  thumbWrap.className = "photo-thumb-wrap";
+  const image = document.createElement("img");
+  image.src = apiUrl(photo.image_url);
+  image.alt = `Key observation photo ${index + 1}`;
+  image.addEventListener("click", () => openPhotoModal(photo, index));
+
+  const enhanceBtn = document.createElement("button");
+  enhanceBtn.type = "button";
+  enhanceBtn.className = "enhance-btn";
+  enhanceBtn.textContent = "Enhance";
+  enhanceBtn.addEventListener("click", () => openPhotoModal(photo, index));
+
+  thumbWrap.append(image, enhanceBtn);
+  card.append(thumbWrap);
+
+  container.replaceChildren(card);
+  container.classList.remove("hidden");
+}
+
 function renderPredictionResult(data, elapsedSeconds = null) {
   document.querySelector("#observation-id").textContent = `#${data.observation_id}`;
   const observationLink = document.querySelector("#observation-link");
@@ -652,6 +748,8 @@ function renderPredictionResult(data, elapsedSeconds = null) {
 
   const labels = document.querySelector("#labels");
   labels.replaceChildren(...data.labels.map(createLabelCard));
+
+  renderFeaturedPhoto(data);
 
   const photos = document.querySelector("#photos");
   if (photoCount > 0) {
@@ -783,7 +881,27 @@ function appendBatchRow(item) {
   const tr = document.createElement("tr");
 
   const inputTd = document.createElement("td");
-  inputTd.textContent = item.status === "ok" ? `#${item.result.observation_id}` : item.input;
+  if (item.status === "ok") {
+    const obsWrap = document.createElement("div");
+    obsWrap.className = "history-obs-cell";
+    const thumbPhoto =
+      selectPrimaryPhoto(item.result)?.photo ?? item.result.photos?.[0];
+    if (thumbPhoto?.image_url) {
+      const thumb = document.createElement("img");
+      thumb.className = "history-thumb";
+      thumb.src = apiUrl(thumbPhoto.image_url);
+      thumb.alt = `Observation ${item.result.observation_id}`;
+      thumb.loading = "lazy";
+      thumb.onerror = () => thumb.remove();
+      obsWrap.append(thumb);
+    }
+    const obsText = document.createElement("span");
+    obsText.textContent = `#${item.result.observation_id}`;
+    obsWrap.append(obsText);
+    inputTd.append(obsWrap);
+  } else {
+    inputTd.textContent = item.input;
+  }
 
   const statusTd = document.createElement("td");
   const statusBadge = document.createElement("span");

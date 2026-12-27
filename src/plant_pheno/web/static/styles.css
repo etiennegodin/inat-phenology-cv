@@ -560,18 +560,97 @@ textarea {
 }
 
 /* Labels & Photos */
-.labels,
+.prediction-summary-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(300px, 1.15fr);
+  gap: 1.25rem;
+  align-items: stretch;
+  margin-bottom: 1.25rem;
+}
+
+.labels-column {
+  display: flex;
+  flex-direction: column;
+}
+
+.labels {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 0;
+  flex: 1;
+}
+
+.labels .label-card {
+  flex: 1;
+}
+
+.summary-right-column {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.summary-right-column .metadata-card {
+  margin-bottom: 0;
+  flex: 1;
+}
+
+.featured-photo-slot {
+  display: flex;
+  flex-direction: column;
+}
+
+.histogram-section {
+  margin-bottom: 1.5rem;
+}
+
+.histogram-section .histogram-card {
+  margin-bottom: 0;
+}
+
+.featured-photo-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.featured-photo-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.featured-photo-header h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.featured-photo-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  cursor: zoom-in;
+  transition: transform 0.18s ease;
+}
+
+.featured-photo-card img:hover {
+  transform: scale(1.012);
+}
+
 .photos {
   display: grid;
   gap: 1rem;
   margin-bottom: 1.5rem;
-}
-
-.labels {
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-}
-
-.photos {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
 
@@ -759,13 +838,15 @@ textarea {
   max-height: 58vh;
   object-fit: contain;
   transform-origin: 50% 50%;
-  transition: transform 0.22s ease;
+  transition: transform 0.15s ease;
   cursor: zoom-in;
   user-select: none;
+  -webkit-user-drag: none;
+  touch-action: none;
 }
 
 .modal-image-viewport img.is-zoomed {
-  cursor: zoom-out;
+  cursor: grabbing;
 }
 
 .modal-attention {
@@ -948,7 +1029,7 @@ tbody tr:hover {
     overflow-wrap: anywhere;
   }
 
-  .labels,
+  .prediction-summary-grid,
   .photos,
   .metadata-grid,
   .settings-grid {

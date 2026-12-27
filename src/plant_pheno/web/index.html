@@ -117,13 +117,6 @@
           <div class="toolbar">
             <div>
               <div class="toolbar-title-row">
-                <button
-                  id="back-button"
-                  class="ghost small hidden"
-                  type="button"
-                >
-                  ← Back
-                </button>
                 <h2>
                   Prediction for observation <span id="observation-id"></span>
                 </h2>
@@ -141,41 +134,62 @@
                 <div id="single-metrics" class="metrics-strip"></div>
               </details>
             </div>
+            <div class="toolbar-actions">
+              <button
+                id="back-button"
+                class="ghost small hidden"
+                type="button"
+              >
+                ← Back
+              </button>
+            </div>
           </div>
 
-          <section aria-labelledby="labels-title">
-            <h2 id="labels-title">Phenology labels</h2>
-            <p class="hint">
-              Scores are model outputs, not calibrated probabilities. A label is
-              shown as predicted when its score meets the model's threshold.
-            </p>
-            <div id="labels" class="labels"></div>
+          <section
+            class="prediction-summary-grid"
+            aria-labelledby="labels-title"
+          >
+            <div class="labels-column">
+              <h2 id="labels-title">Phenology labels</h2>
+              <p class="hint">
+                Scores are model outputs, not calibrated probabilities. A label
+                is shown as predicted when its score meets the model's
+                threshold.
+              </p>
+              <div id="labels" class="labels"></div>
+            </div>
+            <div class="summary-right-column">
+              <div id="featured-photo" class="featured-photo-slot hidden"></div>
+              <article
+                id="metadata-section"
+                class="panel metadata-card hidden"
+                aria-label="Observation metadata"
+              >
+                <h3>Observation Metadata</h3>
+                <p id="meta-species" class="species-heading">
+                  Loading species info…
+                </p>
+                <p id="meta-common" class="meta"></p>
+                <dl class="meta-facts">
+                  <div>
+                    <dt>Observed on</dt>
+                    <dd id="meta-date">—</dd>
+                  </div>
+                  <div>
+                    <dt>Location</dt>
+                    <dd id="meta-place">—</dd>
+                  </div>
+                </dl>
+              </article>
+            </div>
           </section>
 
-          <!-- Observation Metadata & Phenology Histogram -->
+          <!-- Species Phenology Histogram -->
           <section
-            id="metadata-section"
-            class="metadata-grid hidden"
-            aria-label="Observation metadata and phenology"
+            id="histogram-section"
+            class="histogram-section hidden"
+            aria-label="Species phenology histogram"
           >
-            <article class="panel metadata-card">
-              <h3>Observation Metadata</h3>
-              <p id="meta-species" class="species-heading">
-                Loading species info…
-              </p>
-              <p id="meta-common" class="meta"></p>
-              <dl class="meta-facts">
-                <div>
-                  <dt>Observed on</dt>
-                  <dd id="meta-date">—</dd>
-                </div>
-                <div>
-                  <dt>Location</dt>
-                  <dd id="meta-place">—</dd>
-                </div>
-              </dl>
-            </article>
-
             <article class="panel histogram-card">
               <div class="histogram-header">
                 <div>
@@ -374,8 +388,7 @@ https://www.inaturalist.ca/observations/303786110</textarea
           <div>
             <h3 id="modal-title">Photo</h3>
             <p class="hint modal-hint">
-              Click anywhere on the photo to zoom into that region. Click again
-              to reset.
+              Press and hold on the photo to zoom in, then move to inspect.
             </p>
           </div>
           <div class="toolbar-actions">
@@ -385,7 +398,11 @@ https://www.inaturalist.ca/observations/303786110</textarea
           </div>
         </div>
         <div class="modal-image-viewport">
-          <img id="modal-image" alt="Enhanced observation photo" />
+          <img
+            id="modal-image"
+            alt="Enhanced observation photo"
+            draggable="false"
+          />
         </div>
         <div id="modal-attention" class="modal-attention"></div>
       </div>
