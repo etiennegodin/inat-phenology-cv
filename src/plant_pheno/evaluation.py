@@ -5,12 +5,15 @@ from pathlib import Path
 from pprint import pprint
 from typing import TYPE_CHECKING
 
-from .config import Config, EvalParams, TrainingParams
+from .config import CLASS_ORDER, Config, EvalParams, TrainingParams
 from .data import log_model_evaluation, save_eval_predictions
+from .inference.calibration import CalibrationParams
 from .train import build_eval_data_pipeline, run_eval_forward
 from .train.metrics import compute_metrics
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from torch import device
 
 
@@ -36,14 +39,30 @@ def score_and_log(
     idx_col: str = "gbifID",
     seed: int = 42,
     is_test_mode: bool = False,
+    fixed_thresholds: Mapping[str, float] | Sequence[float] | None = None,
+    calibration: CalibrationParams | None = None,
 ):
+    resolved_calibration = calibration
+    if resolved_calibration is None and eval_params.calibration_path is not None:
+        resolved_calibration = CalibrationParams.from_json(eval_params.calibration_path)
+
+    eval_probs = probs
+    resolved_fixed = fixed_thresholds
+    if resolved_calibration is not None:
+        eval_probs, _ = resolved_calibration.apply(logits)
+        if resolved_fixed is None:
+            resolved_fixed = {
+                cls_name: float(resolved_calibration.thresholds[idx])
+                for idx, cls_name in enumerate(CLASS_ORDER)
+            }
 
     eval_metrics = compute_metrics(
-        all_preds_raw=probs,
+        all_preds_raw=eval_probs,
         all_labels=labels,
         pos_ratios=pos_ratios,
         val_loss=val_loss,
         prefix="val",
+        fixed_thresholds=resolved_fixed,
     )
     pprint(eval_metrics)
 

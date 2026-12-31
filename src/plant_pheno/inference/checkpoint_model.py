@@ -116,8 +116,11 @@ def resolve_checkpoint_and_calibration(
         local_ckpt = Path(checkpoint_path)
         if local_ckpt.is_file():
             if resolved_cal is None:
+                stem_cal = local_ckpt.with_suffix(".calibration.json")
                 sibling_cal = local_ckpt.parent / "calibration.json"
-                if sibling_cal.is_file():
+                if stem_cal.is_file():
+                    resolved_cal = stem_cal
+                elif sibling_cal.is_file():
                     resolved_cal = sibling_cal
             return local_ckpt, resolved_cal, f"file://{local_ckpt.resolve()}"
         logger.info(

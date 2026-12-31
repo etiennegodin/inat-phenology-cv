@@ -76,6 +76,22 @@ def test_resolve_prefers_local_checkpoint_and_discovers_sibling_calibration(
     assert uri == f"file://{ckpt.resolve()}"
 
 
+def test_resolve_prefers_stem_matched_calibration_over_generic_sibling(tmp_path: Path):
+    ckpt = tmp_path / "13a2c0e3.pth"
+    ckpt.write_bytes(b"fake-ckpt")
+    generic_cal = tmp_path / "calibration.json"
+    generic_cal.write_text("{}", encoding="utf-8")
+    stem_cal = tmp_path / "13a2c0e3.calibration.json"
+    stem_cal.write_text("{}", encoding="utf-8")
+
+    resolved_ckpt, resolved_cal, _ = resolve_checkpoint_and_calibration(
+        checkpoint_path=ckpt,
+    )
+
+    assert resolved_ckpt == ckpt
+    assert resolved_cal == stem_cal
+
+
 def test_resolve_falls_back_to_hf_hub_and_handles_missing_calibration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

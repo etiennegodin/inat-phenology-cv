@@ -81,6 +81,55 @@ def test_compute_metrics():
 
     assert 0.0 <= metrics.roc_auc_macro <= 1.0
     assert 0.0 <= metrics.pr_auc_macro <= 1.0
+    assert metrics.f1_macro_fixed is None
+    assert metrics.fixed_thresh is None
+
+
+def test_compute_metrics_with_fixed_thresholds():
+    all_labels = np.array(
+        [
+            [1, 0, 1],
+            [1, 1, 0],
+            [0, 1, 0],
+            [0, 0, 1],
+        ],
+        dtype=np.float64,
+    )
+    all_preds_raw = np.array(
+        [
+            [0.8, 0.2, 0.35],
+            [0.7, 0.6, 0.10],
+            [0.2, 0.55, 0.20],
+            [0.1, 0.1, 0.40],
+        ],
+        dtype=np.float64,
+    )
+    fixed = {"Flowering": 0.45, "Fruiting": 0.50, "Flower_Budding": 0.30}
+
+    res = compute_metrics(
+        all_preds_raw,
+        all_labels,
+        pos_ratios=[0.5, 0.5, 0.5],
+        prefix="test",
+        fixed_thresholds=fixed,
+    )
+
+    assert res.f1_macro_fixed == pytest.approx(1.0)
+    assert res.fixed_thresh == fixed
+    assert res.fixed_f1 == {"Flowering": 1.0, "Fruiting": 1.0, "Flower_Budding": 1.0}
+    scalars = res.scalar_dict()
+    assert scalars["test/f1_macro_fixed"] == pytest.approx(1.0)
+    assert scalars["test/fixed_f1/flower_budding"] == pytest.approx(1.0)
+
+    # Sequence form matches mapping form
+    res_seq = compute_metrics(
+        all_preds_raw,
+        all_labels,
+        pos_ratios=[0.5, 0.5, 0.5],
+        prefix="test",
+        fixed_thresholds=[0.45, 0.50, 0.30],
+    )
+    assert res_seq.f1_macro_fixed == pytest.approx(res.f1_macro_fixed)
 
 
 def test_generate_metric_plots():

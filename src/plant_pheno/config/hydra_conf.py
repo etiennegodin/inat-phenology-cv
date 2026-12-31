@@ -155,6 +155,9 @@ def eval_params_from_cfg(cfg: DictConfig | AppConfig, **overrides: Any) -> EvalP
     model_version = overrides.get("model_version", data["eval"]["model_version"])
     eval_db_path = overrides.get("eval_db_path", data["eval"]["eval_db_path"])
     no_db = overrides.get("no_db", data["eval"]["no_db"])
+    calibration_path = overrides.get(
+        "calibration_path", data["eval"].get("calibration_path")
+    )
     return EvalParams(
         split=split,
         run_id=run_id,
@@ -162,6 +165,7 @@ def eval_params_from_cfg(cfg: DictConfig | AppConfig, **overrides: Any) -> EvalP
         model_version=model_version,
         eval_db_path=eval_db_path,
         no_db=no_db,
+        calibration_path=calibration_path,
     )
 
 

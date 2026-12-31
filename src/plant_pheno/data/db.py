@@ -195,6 +195,7 @@ def log_model_evaluation(
         hamming_loss = float(metrics.hamming_loss)
         val_loss = float(metrics.val_loss)
 
+        f1_macro_fixed = getattr(metrics, "f1_macro_fixed", None)
         per_class_data = {
             "roc_auc": getattr(metrics, "roc_auc", {}),
             "pr_auc": getattr(metrics, "pr_auc", {}),
@@ -209,11 +210,16 @@ def log_model_evaluation(
             "support_pos": getattr(metrics, "support_pos", {}),
             "support_neg": getattr(metrics, "support_neg", {}),
         }
+        for fixed_key in ("fixed_thresh", "fixed_f1", "fixed_prec", "fixed_recall"):
+            fixed_val = getattr(metrics, fixed_key, None)
+            if isinstance(fixed_val, dict):
+                per_class_data[fixed_key] = fixed_val
     else:
         roc_auc_macro = float(metrics.get("roc_auc_macro", 0.0))
         pr_auc_macro = float(metrics.get("pr_auc_macro", 0.0))
         pr_norm_excess_macro = float(metrics.get("pr_norm_excess_macro", 0.0))
         f1_macro_best = float(metrics.get("f1_macro_best", 0.0))
+        f1_macro_fixed = metrics.get("f1_macro_fixed")
         f1_macro_05 = float(metrics.get("f1_macro_05", 0.0))
         f1_micro_05 = float(metrics.get("f1_micro_05", 0.0))
         f1_weighted_05 = float(metrics.get("f1_weighted_05", 0.0))
@@ -256,6 +262,9 @@ def log_model_evaluation(
     # Dynamically extract per-class scalar entries
     #  (e.g. pr_auc_Flowering, pr_norm_excess_Flowering)
     dynamic_column_types: dict[str, str] = {"predictions_path": "VARCHAR"}
+    if f1_macro_fixed is not None:
+        payload["f1_macro_fixed"] = float(f1_macro_fixed)
+        dynamic_column_types["f1_macro_fixed"] = "DOUBLE"
     for metric_name, class_dict in per_class_data.items():
         if not isinstance(class_dict, dict):
             continue

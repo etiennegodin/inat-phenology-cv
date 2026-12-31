@@ -65,6 +65,7 @@ class EvalParams:
     no_db: bool = False
     save_predictions: bool = True
     predictions_dir: str | None = None
+    calibration_path: str | None = None
 
     def to_dict(self):
         return asdict(self)

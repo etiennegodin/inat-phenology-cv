@@ -27,7 +27,7 @@ from ..config import CLASS_ORDER, LABEL_MAPPING
 from ..utils import format_dict
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
     from torch.nn import Module, Parameter
     from torch.utils.data import Dataset
@@ -86,6 +86,13 @@ class EpochMetrics:
     support_pos: dict[str, int]
     support_neg: dict[str, int]
 
+    # -- Optional val-locked fixed-threshold metrics --------------------------
+    f1_macro_fixed: float | None = None
+    fixed_thresh: dict[str, float] | None = None
+    fixed_f1: dict[str, float] | None = None
+    fixed_prec: dict[str, float] | None = None
+    fixed_recall: dict[str, float] | None = None
+
     prefix: str = "val"
 
     # -- Convenience methods --------------------------------------------------
@@ -129,6 +136,20 @@ class EpochMetrics:
             ("recall_0.5", self.recall_05),
         ]
         for group, mapping in per_class_fields:
+            for cls_name, v in mapping.items():
+                cls_clean = cls_name.lower().replace(" ", "_")
+                d[f"{p}/{group}/{cls_clean}"] = float(v)
+        if self.f1_macro_fixed is not None:
+            d[f"{p}/f1_macro_fixed"] = float(self.f1_macro_fixed)
+        optional_per_class: list[tuple[str, dict[str, float] | None]] = [
+            ("fixed_thresh", self.fixed_thresh),
+            ("fixed_f1", self.fixed_f1),
+            ("fixed_prec", self.fixed_prec),
+            ("fixed_recall", self.fixed_recall),
+        ]
+        for group, mapping in optional_per_class:
+            if mapping is None:
+                continue
             for cls_name, v in mapping.items():
                 cls_clean = cls_name.lower().replace(" ", "_")
                 d[f"{p}/{group}/{cls_clean}"] = float(v)
@@ -177,19 +198,61 @@ def find_optimal_threshold(
     return best_thresh, max_f1, prec_at_best, recall_at_best, thresholds, f1s
 
 
+def _resolve_fixed_thresholds(
+    fixed_thresholds: Mapping[str, float] | Sequence[float] | None,
+    num_classes: int,
+) -> dict[str, float] | None:
+    """Normalize optional fixed thresholds into a ``{class_name: float}`` map."""
+    if fixed_thresholds is None:
+        return None
+    if isinstance(fixed_thresholds, dict) or hasattr(fixed_thresholds, "keys"):
+        resolved: dict[str, float] = {}
+        for i in range(num_classes):
+            label_name = LABEL_MAPPING.get(i, f"label_{i}")
+            if label_name not in fixed_thresholds:
+                raise ValueError(
+                    f"fixed_thresholds mapping is missing class '{label_name}'."
+                )
+            resolved[label_name] = float(fixed_thresholds[label_name])  # type: ignore[index]
+        return resolved
+
+    seq = list(fixed_thresholds)  # type: ignore[arg-type]
+    if len(seq) != num_classes:
+        raise ValueError(
+            f"fixed_thresholds sequence length ({len(seq)}) must match "
+            f"num_classes ({num_classes})."
+        )
+    return {
+        LABEL_MAPPING.get(i, f"label_{i}"): float(seq[i]) for i in range(num_classes)
+    }
+
+
 def compute_metrics(
     all_preds_raw: np.ndarray,
     all_labels: np.ndarray,
     pos_ratios: list[float],
     val_loss: float = 0.0,
     prefix: str = "val",
+    fixed_thresholds: Mapping[str, float] | Sequence[float] | None = None,
 ) -> EpochMetrics:
     """Compute comprehensive multi-label evaluation metrics.
 
     Returns a typed EpochMetrics dataclass. Has no side-effects (no logging).
     Call log_epoch_metrics() separately to push results to MLflow.
+
+    Args:
+        all_preds_raw: Predicted probabilities, shape ``(N, C)``.
+        all_labels: Ground-truth binary labels, shape ``(N, C)``.
+        pos_ratios: Per-class positive class ratios for normalized PR-AUC excess.
+        val_loss: Scalar evaluation loss.
+        prefix: Metric prefix for MLflow scalar keys.
+        fixed_thresholds: Optional per-class locked decision thresholds (either
+            a ``{class_name: threshold}`` mapping or a sequence in ``CLASS_ORDER``).
+            When provided, reports ``f1_macro_fixed``, ``fixed_f1``, ``fixed_prec``,
+            and ``fixed_recall`` without optimizing thresholds on this split.
     """
     num_classes = all_labels.shape[1]
+    resolved_fixed = _resolve_fixed_thresholds(fixed_thresholds, num_classes)
     all_preds_bin_05 = (all_preds_raw >= 0.5).astype(int)
 
     roc_auc: dict[str, float] = {}
@@ -204,12 +267,16 @@ def compute_metrics(
     recall_05: dict[str, float] = {}
     support_pos: dict[str, int] = {}
     support_neg: dict[str, int] = {}
+    fixed_f1: dict[str, float] | None = {} if resolved_fixed is not None else None
+    fixed_prec: dict[str, float] | None = {} if resolved_fixed is not None else None
+    fixed_recall: dict[str, float] | None = {} if resolved_fixed is not None else None
 
     roc_aucs: list[float] = []
     pr_aucs: list[float] = []
     pr_norm_excesses: list[float] = []
     f1s_05: list[float] = []
     best_f1s: list[float] = []
+    fixed_f1s: list[float] = []
 
     for i in range(num_classes):
         label_name = LABEL_MAPPING.get(i, f"label_{i}")
@@ -255,6 +322,21 @@ def compute_metrics(
         support_pos[label_name] = int(np.sum(y_true))
         support_neg[label_name] = int(len(y_true) - np.sum(y_true))
 
+        if (
+            resolved_fixed is not None
+            and fixed_f1 is not None
+            and fixed_prec is not None
+            and fixed_recall is not None
+        ):
+            y_pred_fixed = (y_score >= resolved_fixed[label_name]).astype(int)
+            f_p = float(precision_score(y_true, y_pred_fixed, zero_division=0))
+            f_r = float(recall_score(y_true, y_pred_fixed, zero_division=0))
+            f_f1 = float(f1_score(y_true, y_pred_fixed, zero_division=0))
+            fixed_prec[label_name] = f_p
+            fixed_recall[label_name] = f_r
+            fixed_f1[label_name] = f_f1
+            fixed_f1s.append(f_f1)
+
     return EpochMetrics(
         roc_auc_macro=float(np.mean(roc_aucs)),
         pr_auc_macro=float(np.mean(pr_aucs)),
@@ -284,6 +366,11 @@ def compute_metrics(
         recall_05=recall_05,
         support_pos=support_pos,
         support_neg=support_neg,
+        f1_macro_fixed=float(np.mean(fixed_f1s)) if fixed_f1s else None,
+        fixed_thresh=resolved_fixed,
+        fixed_f1=fixed_f1,
+        fixed_prec=fixed_prec,
+        fixed_recall=fixed_recall,
         prefix=prefix,
     )
 
@@ -299,22 +386,30 @@ def _build_per_class_report(metrics: EpochMetrics) -> list[dict[str, Any]]:
     for label_name in CLASS_ORDER:
         if label_name not in metrics.roc_auc:
             continue
-        rows.append(
-            {
-                "Class": label_name,
-                "Support_Pos": metrics.support_pos.get(label_name, 0),
-                "Support_Neg": metrics.support_neg.get(label_name, 0),
-                "ROC_AUC": round(metrics.roc_auc.get(label_name, 0.0), 4),
-                "PR_AUC": round(metrics.pr_auc.get(label_name, 0.0), 4),
-                "F1_0.5": round(metrics.f1_05.get(label_name, 0.0), 4),
-                "Prec_0.5": round(metrics.precision_05.get(label_name, 0.0), 4),
-                "Recall_0.5": round(metrics.recall_05.get(label_name, 0.0), 4),
-                "Best_Thresh": round(metrics.best_thresh.get(label_name, 0.0), 4),
-                "Best_F1": round(metrics.best_f1.get(label_name, 0.0), 4),
-                "Prec_Best": round(metrics.best_prec.get(label_name, 0.0), 4),
-                "Recall_Best": round(metrics.best_recall.get(label_name, 0.0), 4),
-            }
-        )
+        row = {
+            "Class": label_name,
+            "Support_Pos": metrics.support_pos.get(label_name, 0),
+            "Support_Neg": metrics.support_neg.get(label_name, 0),
+            "ROC_AUC": round(metrics.roc_auc.get(label_name, 0.0), 4),
+            "PR_AUC": round(metrics.pr_auc.get(label_name, 0.0), 4),
+            "F1_0.5": round(metrics.f1_05.get(label_name, 0.0), 4),
+            "Prec_0.5": round(metrics.precision_05.get(label_name, 0.0), 4),
+            "Recall_0.5": round(metrics.recall_05.get(label_name, 0.0), 4),
+            "Best_Thresh": round(metrics.best_thresh.get(label_name, 0.0), 4),
+            "Best_F1": round(metrics.best_f1.get(label_name, 0.0), 4),
+            "Prec_Best": round(metrics.best_prec.get(label_name, 0.0), 4),
+            "Recall_Best": round(metrics.best_recall.get(label_name, 0.0), 4),
+        }
+        if metrics.fixed_thresh is not None and metrics.fixed_f1 is not None:
+            row["Fixed_Thresh"] = round(metrics.fixed_thresh.get(label_name, 0.0), 4)
+            row["Fixed_F1"] = round(metrics.fixed_f1.get(label_name, 0.0), 4)
+            if metrics.fixed_prec is not None:
+                row["Prec_Fixed"] = round(metrics.fixed_prec.get(label_name, 0.0), 4)
+            if metrics.fixed_recall is not None:
+                row["Recall_Fixed"] = round(
+                    metrics.fixed_recall.get(label_name, 0.0), 4
+                )
+        rows.append(row)
     return rows
 
 
