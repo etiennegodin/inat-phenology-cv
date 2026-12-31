@@ -233,6 +233,9 @@ def test_upload_model_hf_commits_model_calibration_and_metadata(
     assert resolved_ckpt == ckpt_file
     assert resolved_cal == cal_file
 
+    readme_file = tmp_path / "card.md"
+    readme_file.write_text("# Model Card\n", encoding="utf-8")
+
     meta = upload_mod.upload_model_artifacts(
         run_id=run_id,
         repo_id="etiennegodin/plant-phenology-bioclip2",
@@ -240,10 +243,16 @@ def test_upload_model_hf_commits_model_calibration_and_metadata(
         model_version=2,
         checkpoint_path=resolved_ckpt,
         calibration_path=resolved_cal,
+        readme_path=readme_file,
         tag="v2",
     )
     assert meta["run_id"] == run_id
     assert meta["model_version"] == 2
     assert events["commit_repo"] == "etiennegodin/plant-phenology-bioclip2"
-    assert events["commit_paths"] == ["model.pth", "calibration.json", "metadata.json"]
+    assert events["commit_paths"] == [
+        "model.pth",
+        "calibration.json",
+        "metadata.json",
+        "README.md",
+    ]
     assert events["tag"] == "v2"

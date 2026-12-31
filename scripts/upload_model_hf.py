@@ -96,12 +96,13 @@ def upload_model_artifacts(
     model_version: int,
     checkpoint_path: Path,
     calibration_path: Path,
+    readme_path: Path | None = None,
     tag: str | None = None,
     private: bool = False,
     commit_message: str | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Upload ``model.pth``, ``calibration.json``, and ``metadata.json`` to HF Hub.
+    """Upload ``model.pth``, ``calibration.json``, ``metadata.json``, and optional card.
 
     Args:
         run_id: MLflow run ID for provenance.
@@ -110,6 +111,7 @@ def upload_model_artifacts(
         model_version: Integer model version (e.g. ``2``).
         checkpoint_path: Validated local ``.pth`` checkpoint file.
         calibration_path: Validated local calibration JSON file.
+        readme_path: Optional local Markdown model card uploaded as ``README.md``.
         tag: Optional git tag to create on the HF repo after upload (e.g. ``v2``).
         private: Whether to create the HF repo as private if it doesn't exist.
         commit_message: Optional commit message override.
@@ -118,6 +120,9 @@ def upload_model_artifacts(
     Returns:
         The provenance metadata dictionary.
     """
+    if readme_path is not None and not readme_path.is_file():
+        raise FileNotFoundError(f"Model card README not found: {readme_path}")
+
     calibration = CalibrationParams.from_json(calibration_path)
     metadata = build_metadata(
         run_id=run_id,
@@ -134,6 +139,8 @@ def upload_model_artifacts(
         print(f"[dry-run] Target HF model repo: {repo_id} (private={private})")
         print(f"[dry-run]   {checkpoint_path} -> model.pth")
         print(f"[dry-run]   {calibration_path} -> calibration.json")
+        if readme_path is not None:
+            print(f"[dry-run]   {readme_path} -> README.md")
         print(f"[dry-run]   metadata.json -> {json.dumps(metadata)}")
         if tag:
             print(f"[dry-run]   create_tag: {tag}")
@@ -167,6 +174,13 @@ def upload_model_artifacts(
                 path_or_fileobj=str(meta_path),
             ),
         ]
+        if readme_path is not None:
+            operations.append(
+                CommitOperationAdd(
+                    path_in_repo="README.md",
+                    path_or_fileobj=str(readme_path),
+                )
+            )
         commit = api.create_commit(
             repo_id=repo_id,
             repo_type="model",
@@ -233,6 +247,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Optional explicit path to the calibration JSON.",
     )
     parser.add_argument(
+        "--readme-path",
+        type=Path,
+        default=None,
+        help="Optional local Markdown model card uploaded as README.md.",
+    )
+    parser.add_argument(
         "--tag",
         default=None,
         help="Optional git tag to create on the HF model repo (e.g. v2).",
@@ -272,6 +292,7 @@ def main(argv: list[str] | None = None) -> int:
         model_version=args.version,
         checkpoint_path=ckpt,
         calibration_path=cal,
+        readme_path=args.readme_path,
         tag=args.tag,
         private=args.private,
         commit_message=args.message,
