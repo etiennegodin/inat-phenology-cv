@@ -260,6 +260,20 @@ class CheckpointInferenceModel:
         else:
             self.class_thresholds = _extract_checkpoint_thresholds(checkpoint_dict)
 
+    def to(self, device: torch.device | str) -> CheckpointInferenceModel:
+        """Move the underlying PyTorch model to ``device``.
+
+        Args:
+            device: Target PyTorch device (e.g., ``"cuda"`` or ``"cpu"``).
+
+        Returns:
+            ``self`` for chaining.
+        """
+        target = torch.device(device)
+        self.model.to(device=target)
+        self.device = target
+        return self
+
     def _load_image(self, path: str | Path) -> torch.Tensor:
         image = Image.open(path).convert("RGB")
         return self.transform(image)

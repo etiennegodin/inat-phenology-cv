@@ -4,7 +4,7 @@ Inference takes a registered model and turns iNaturalist observations into valid
 
 The browser app is an optional install profile: `pip install -e ".[app]"`. It uses FastAPI and Uvicorn and serves the page and API from the same origin.
 
-> **Scope note:** The core focus of this project is the data pipeline, multi-instance vision modeling, evaluation, and inference pipeline (`src/plant_pheno/inference/`). The web UI (`src/plant_pheno/web/`), FastAPI wrapper (`src/plant_pheno/app.py`), and Modal/HF Spaces deployment scaffolding (`modal_app.py`, `scripts/deploy_hf_space.py`) were built with AI assistance to make the models easy to try live.
+> **Scope note:** The core focus of this project is the data pipeline, multi-instance vision modeling, evaluation, and inference pipeline (`src/plant_pheno/inference/`). The web UI (`src/plant_pheno/web/`), FastAPI wrapper (`src/plant_pheno/app.py`), and Modal/HF Spaces deployment scaffolding (`deploy/modal_app.py`, `scripts/deploy_hf_space.py`) were built with AI assistance to make the models easy to try live.
 
 ## Scoring pipeline
 

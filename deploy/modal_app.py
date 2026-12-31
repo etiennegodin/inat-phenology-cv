@@ -9,7 +9,7 @@ import modal
 
 APP_NAME = "inat-phenology-cv"
 HF_CACHE_DIR = "/vol/hf_cache"
-ROOT_DIR = Path(__file__).resolve().parent
+ROOT_DIR = Path(__file__).resolve().parents[1]
 
 MODELS_CONFIG = [
     {
@@ -84,22 +84,66 @@ image = (
 app = modal.App(APP_NAME)
 
 
-@app.function(
+@app.cls(
     image=image,
     gpu="T4",
     memory=8192,
     scaledown_window=120,
     timeout=300,
+    enable_memory_snapshot=True,
     secrets=[modal.Secret.from_name("huggingface-secret")],
     volumes={HF_CACHE_DIR: hf_cache_volume},
 )
 @modal.concurrent(max_inputs=8)
-@modal.asgi_app()
-def web():
-    """Serve the FastAPI phenology inference application on Modal."""
-    import os
+class PhenologyWebApp:
+    """Modal ASGI service using CPU memory snapshots with fast GPU restore."""
 
-    os.makedirs("/tmp/inat_app/photos", exist_ok=True)
-    from plant_pheno.app import create_app
+    @modal.enter(snap=True)
+    def load_to_cpu(self) -> None:
+        """Preload heavy imports and default model weights into CPU RAM."""
+        import os
 
-    return create_app()
+        os.makedirs("/tmp/inat_app/photos", exist_ok=True)
+        # No GPU is attached while taking a CPU memory snapshot.
+        os.environ["MODEL_DEVICE"] = "cpu"
+        from plant_pheno.app import _build_predictor_for_spec, load_settings
+
+        self.settings = load_settings()
+        self.predictor = _build_predictor_for_spec(
+            self.settings.inference_params.model_name,
+            self.settings.inference_params.model_version,
+            self.settings.inference_params.db_path,
+            self.settings.model_specs,
+        )
+        self.predictor._load_model()
+
+    @modal.enter(snap=False)
+    def move_to_gpu(self) -> None:
+        """Move snapshotted weights to CUDA after restore and build FastAPI app."""
+        import os
+
+        import torch
+
+        from plant_pheno.app import create_app
+        from plant_pheno.inference import InatDataSynchronizer, InatInferencePipeline
+
+        os.makedirs("/tmp/inat_app/photos", exist_ok=True)
+        os.environ["MODEL_DEVICE"] = "auto"
+
+        if torch.cuda.is_available() and hasattr(self.predictor.model, "to"):
+            self.predictor.model.to("cuda")
+
+        pipeline = InatInferencePipeline(
+            sync=InatDataSynchronizer(
+                db_path=self.settings.inference_params.db_path,
+                photo_target_dir=self.settings.inference_params.photo_target_dir,
+                sql_dir=self.settings.inference_params.sql_dir,
+            ),
+            predictor=self.predictor,
+        )
+        self.fastapi_app = create_app(settings=self.settings, pipeline=pipeline)
+
+    @modal.asgi_app(label=f"{APP_NAME}-web")
+    def web(self):
+        """Serve the FastAPI phenology inference application on Modal."""
+        return self.fastapi_app

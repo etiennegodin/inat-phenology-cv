@@ -197,3 +197,26 @@ def test_predict_endpoint_maps_model_load_error_to_404(tmp_path: Path):
     assert "Checkpoint not found" in resp.json()["detail"]
     assert models_resp.status_code == 200
     assert models_resp.json()["models"][0]["name"] == "missing-model"
+
+
+def test_checkpoint_inference_model_to_updates_device():
+    import torch
+
+    from plant_pheno.inference.checkpoint_model import CheckpointInferenceModel
+
+    moved: list[torch.device] = []
+
+    class DummyModule:
+        def to(self, *, device: torch.device):
+            moved.append(device)
+            return self
+
+    wrapper = CheckpointInferenceModel.__new__(CheckpointInferenceModel)
+    wrapper.model = DummyModule()  # type: ignore[assignment]
+    wrapper.device = torch.device("cpu")
+
+    returned = wrapper.to("cpu")
+
+    assert returned is wrapper
+    assert wrapper.device == torch.device("cpu")
+    assert moved == [torch.device("cpu")]
