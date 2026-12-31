@@ -6,7 +6,6 @@ import argparse
 import os
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -101,21 +100,17 @@ def main() -> None:
     if args.stage_only:
         return
 
-    hf_bin = shutil.which("hf") or str(Path.home() / ".local" / "bin" / "hf")
-    cmd = [
-        hf_bin,
-        "upload",
-        args.space_id,
-        str(staged),
-        ".",
-        "--type",
-        "space",
-        "--commit-message",
-        args.message,
-    ]
-    upload_env = os.environ.copy()
-    upload_env.pop("HF_HUB_OFFLINE", None)
-    subprocess.run(cmd, check=True, env=upload_env)
+    # Unset HF_HUB_OFFLINE before importing huggingface_hub (read at import time).
+    os.environ.pop("HF_HUB_OFFLINE", None)
+    from huggingface_hub import HfApi
+
+    api = HfApi()
+    api.upload_folder(
+        folder_path=str(staged),
+        repo_id=args.space_id,
+        repo_type="space",
+        commit_message=args.message,
+    )
 
 
 if __name__ == "__main__":
