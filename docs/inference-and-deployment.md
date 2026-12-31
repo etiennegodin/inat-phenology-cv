@@ -52,10 +52,12 @@ Predictions and attention weights use composite primary keys, `(observation_id, 
 - The CLI photo directory and the app photo cache are local files. The app cache is separate from the durable database and model artifacts.
 - The model is pulled from tracked MLflow artifacts, so a prediction can be traced back to a run.
 
+## Post-hoc calibration & locked thresholds
+
+Models trained with `pos_weight` produce skewed raw probabilities on rarer classes (`Fruiting`, `Flower_Budding`). Post-hoc per-class Platt scaling and plateau-centered F1 thresholds are fit strictly on `val` via `scripts/fit_calibration.py` (`plant_pheno.calibration`) and persisted as versioned JSON files under `artifacts/calibration/<run_id>.calibration.json`.
+
+At inference time, `plant_pheno.inference.calibration.CalibrationParams` applies `sigmoid(scale * logit + bias)` and thresholds calibrated probabilities in `CLASS_ORDER`. `resolve_checkpoint_and_calibration()` auto-discovers `<checkpoint_stem>.calibration.json` next to a local `.pth` checkpoint.
+
 ## Status
 
-CLI inference works end to end: a registered model takes an iNaturalist URL and returns per-class phenology predictions and attention weights. A live web demo is hosted on [Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv) (Static Space frontend calling a serverless Modal T4 GPU backend serving BioCLIP 2 and DINOv3).
-
-**Next:**
-
-- Post-hoc probability calibration (Platt scaling) and locked `val` per-class operating thresholds (Issue `#5`), persisted alongside the model artifact.
+CLI inference works end to end: a registered model or local/HF checkpoint takes an iNaturalist URL and returns calibrated per-class phenology probabilities, locked-threshold binary predictions, and attention weights. A live web demo is hosted on [Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv) (Static Space frontend calling a serverless Modal T4 GPU backend serving BioCLIP 2 and DINOv3).

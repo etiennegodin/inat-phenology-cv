@@ -42,7 +42,7 @@ I report both **Pooled** scores (3-seed mean ± std for vision models) and **Wit
 
 **Key findings:**
 - **Pixels dominate metadata:** Both vision models outperform the Metadata GBM by **+0.089 to +0.182** on seen-species splits (`test`, `geo_ood`) and by **+0.473 to +0.479** on unseen species (`test_species`), where metadata shortcuts degrade sharply (0.226).
-- **Within-species ranking holds up on unseen taxa:** On pooled `test_species`, BioCLIP 2 and DINOv3 are virtually tied (0.705 vs. 0.699, with higher seed variance ±0.009), yet strictly *within* unseen species (`ws_test_species`), BioCLIP 2 retains a **+0.029** margin (0.667 vs. 0.638)—similar to its +0.031 margin on `ws_test` and +0.036 on `ws_geo_ood`. This suggests BioCLIP 2 is not merely leaning on seen-species priors; the loss of its lead when pooling across novel species is consistent with cross-species score-offset shifts, a hypothesis to test directly via post-hoc calibration (Issue `#5`).
+- **Within-species ranking holds up on unseen taxa:** On pooled `test_species`, BioCLIP 2 and DINOv3 are virtually tied (0.705 vs. 0.699, with higher seed variance ±0.009), yet strictly *within* unseen species (`ws_test_species`), BioCLIP 2 retains a **+0.029** margin (0.667 vs. 0.638)—similar to its +0.031 margin on `ws_test` and +0.036 on `ws_geo_ood`. This suggests BioCLIP 2 is not merely leaning on seen-species priors; post-hoc calibration analysis (Section 4) further shows that DINOv3 maintains tighter pooled ECE on `test_species` (`0.0228` vs. `0.0404`) while BioCLIP 2 retains a slight edge in locked Macro F1 (`0.7225` vs. `0.7201`).
 
 <details>
 <summary><strong>Per-Class PR-AUC Normalized Excess (Flowering, Fruiting, Flower Budding)</strong></summary>
@@ -127,7 +127,38 @@ Controlled runs on the full training set (100%, effective batch size 1,024 image
 
 ---
 
-## 4. Dataset Split Card & Leakage Verification
+## 4. Post-Hoc Calibration & Locked-Threshold Operating Points
+
+Because both finalists were trained with `pos_weight` in `BCEWithLogitsLoss`, raw logits carry an additive shift proportional to $+\ln(w_c)$ on rarer classes (`Fruiting`, `Flower_Budding`), inflating raw probabilities above true prevalence (`Flower_Budding` mean raw prob `0.306` vs. `0.148` true prevalence on `val`). Per-class **Platt scaling** ($\hat{p}_c = \sigma(a_c z_c + b_c)$ with $a_c > 0$, preserving exact ROC-AUC / PR-AUC) and **plateau-centered F1 thresholds** (median of thresholds within `±0.002` of peak `val` F1) were fit strictly on `val` (`scripts/fit_calibration.py`) and locked in [`artifacts/calibration/`](../artifacts/calibration/):
+
+| Model (`run_id`) | Class | Scale ($a$) | Bias ($b$) | Locked Thresh ($\tau$) |
+| --- | --- | ---: | ---: | ---: |
+| **BioCLIP 2 v2** (`13a2c0e3`) | `Flowering` | 1.0932 | +0.2201 | 0.435 |
+| | `Fruiting` | 1.0358 | -1.0543 | 0.510 |
+| | `Flower_Budding` | 0.9598 | -1.6029 | 0.330 |
+| **DINOv3 v1** (`6b00e7f8`) | `Flowering` | 0.9456 | +0.4045 | 0.455 |
+| | `Fruiting` | 0.8683 | -1.3796 | 0.535 |
+| | `Flower_Budding` | 0.7946 | -1.5381 | 0.275 |
+
+**Held-out evaluation using `val`-locked calibration & thresholds (zero refitting):**
+
+| Split | BioCLIP 2 Brier (Raw → Cal) ↓ | BioCLIP 2 ECE-15 (Raw → Cal) ↓ | BioCLIP 2 Macro F1 (0.5 → Lock) ↑ | DINOv3 Brier (Raw → Cal) ↓ | DINOv3 ECE-15 (Raw → Cal) ↓ | DINOv3 Macro F1 (0.5 → Lock) ↑ |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `val` *(fit)* | `0.0666 → 0.0498` | `0.0735 → 0.0095` | `0.8057 → 0.8167` (+0.0110) | `0.0814 → 0.0592` | `0.0828 → 0.0069` | `0.7696 → 0.7890` (+0.0194) |
+| **`test`** | `0.0663 → 0.0511` | `0.0694 → 0.0106` | `0.8034 → 0.8144` (+0.0110) | `0.0823 → 0.0607` | `0.0792 → 0.0120` | `0.7628 → 0.7853` (+0.0224) |
+| `test_geo_1` | `0.0722 → 0.0533` | `0.0801 → 0.0117` | `0.7888 → 0.8063` (+0.0175) | `0.0873 → 0.0637` | `0.0881 → 0.0097` | `0.7524 → 0.7692` (+0.0168) |
+| `test_geo_2` | `0.0717 → 0.0536` | `0.0763 → 0.0120` | `0.7818 → 0.7905` (+0.0087) | `0.0877 → 0.0631` | `0.0875 → 0.0133` | `0.7447 → 0.7620` (+0.0173) |
+| `test_geo_3` | `0.0756 → 0.0565` | `0.0790 → 0.0142` | `0.7842 → 0.7925` (+0.0083) | `0.0893 → 0.0654` | `0.0861 → 0.0145` | `0.7526 → 0.7650` (+0.0124) |
+| `test_geo_4` | `0.0905 → 0.0830` | `0.0572 → 0.0404` | `0.7663 → 0.7540` (-0.0123) | `0.1063 → 0.0923` | `0.0697 → 0.0378` | `0.7359 → 0.7249` (-0.0111) |
+| `test_species` | `0.1106 → 0.0900` | `0.0869 → 0.0404` | `0.7197 → 0.7225` (+0.0028) | `0.1155 → 0.0880` | `0.1045 → 0.0228` | `0.7186 → 0.7201` (+0.0015) |
+
+- **Platt scaling vs. temperature scaling:** 1-parameter temperature scaling cannot remove the additive `pos_weight` logit shift (`Flower_Budding` `val` ECE stayed at `0.161–0.169`), whereas Platt scaling reduced `val` `Flower_Budding` ECE by **12.5×** on BioCLIP 2 (`0.1588 → 0.0127`) and **24×** on DINOv3 (`0.1580 → 0.0065`).
+- **All 7 splits improve on Brier and ECE:** On `test` and `test_geo_1`–`test_geo_3`, macro ECE drops ~6–8× to `~0.010–0.014` and locked Macro F1 improves by `+0.008` to `+0.022`.
+- **OOD prior shift on `test_geo_4`:** `Flower_Budding` prevalence jumps from `14.8%` (`val`) to `19.9%` (`test_geo_4`), so the uncalibrated high-recall `0.5` cutoff accidentally benefited on `test_geo_4` F1 even though calibrated probabilities remain strictly better on both Brier (`0.0905 → 0.0830`) and ECE (`0.0572 → 0.0404`).
+
+---
+
+## 5. Dataset Split Card & Leakage Verification
 
 Generated from `datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb` (`dataset.all_splits` + `dataset.photo_observations`, pre-reconciliation; 31 unavailable photos across all 8 splits were dropped during download reconciliation, yielding 173,675 unique reconciled photos).
 
@@ -169,3 +200,4 @@ All summary CSVs in [`results/`](../results/) and figures in [`docs/figs/`](figs
 - [`within_species_pr_auc.ipynb`](../notebooks/metrics/within_species_pr_auc.ipynb) & [`per_class_breakdown.ipynb`](../notebooks/metrics/per_class_breakdown.ipynb): within-species evaluation table (`within_species_evaluation`) and per-class heatmap.
 - [`recordedBy_bootstrap.ipynb`](../notebooks/metrics/recordedBy_bootstrap.ipynb): paired observer-cluster bootstrap CIs (`boot.results`, `results/bootstrap_macro_ci.csv`).
 - [`fig1_ood_results.ipynb`](../notebooks/metrics/fig1_ood_results.ipynb): Figure 1 (`docs/figs/ood_generalization_and_delta.png`).
+- [`scripts/fit_calibration.py`](../scripts/fit_calibration.py) & [`notebooks/calibration/calibration.ipynb`](../notebooks/calibration/calibration.ipynb): `val`-only Platt calibration fitting, plateau-centered threshold locking, held-out OOD calibration audit, and versioned [`artifacts/calibration/`](../artifacts/calibration/) JSON exports.

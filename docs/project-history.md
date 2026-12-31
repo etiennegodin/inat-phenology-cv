@@ -23,13 +23,12 @@ The project began as an enrichment step for a companion project, [inat-obs-score
 | **v0.17** Backbone × aggregator benchmark | Controlled 3-seed `val` grid across BioCLIP 2 (`cache_to_layer=1,2`) and DINOv3 (frozen, Cross-Attention vs. CLAM-MB); fixed `MaxImagesBatchSampler` per-epoch reseeding | Select winning backbones and verify patch cross-attention (`+0.092` over CLAM-MB on DINOv3) |
 | **v0.18** Unified OOD exports & `evaluation.py` | Unified `photo_observation`-grain OOD exports (`173,675` reconciled photos across all 8 splits), single-split `eval` CLI with per-observation prediction Parquet + DuckDB logging | Clean, reproducible OOD evaluation across `test`, `test_geo_1`–`4`, and `test_species` |
 | **v0.19** No-pixel baselines, within-species & cluster bootstrap | 3-rung no-pixel baseline ladder (Global, Bayesian taxonomic-backoff Species Prior, Metadata GBM), within-species `pr_norm_excess`, paired observer-cluster bootstrap 95% CIs, and final benchmark report (`docs/results.md`) | Prove visual phenology skill beyond metadata/species priors with rigorous uncertainty estimates |
-| **v0.20** Calibration *(next — Issue `#5`)* | Post-hoc Platt scaling and locked `val` per-class operating thresholds | Calibrated probabilities and leak-free fixed-threshold F1 |
+| **v0.20** Calibration *(Issue `#5`)* | Post-hoc Platt scaling (`plant_pheno.calibration`, `scripts/fit_calibration.py`), `val`-locked plateau-centered per-class thresholds (`artifacts/calibration/`), `fixed_thresholds` support in `metrics.py`/`evaluation.py`, and stem-matched calibration auto-discovery in inference | Calibrated probabilities (6–8× lower ID ECE) and leak-free fixed-threshold F1 |
 | **v0.21** Webapp & HF Spaces *(Issue `#6`)* | Live web demo on Hugging Face Spaces backed by a serverless Modal T4 GPU endpoint (AI-assisted web UI and hosting wrapper around the core inference pipeline) | Let anyone score an iNaturalist observation URL live with BioCLIP 2 or DINOv3 |
 | **v2.0** Future directions *(backlog — Issues `#7`, `#9`–`#11`)* | Qualitative error analysis & attention gallery (`#7`), commercial-safe `CC0`/`CC-BY` dataset without Québec filter (`#9`), non-North-America floristic OOD stress test (`#10`), and distillation (`#11`) | Broader generalization, interpretability, permissive licensing, and faster inference |
 
 ## Where it's going
 
-- Post-hoc Platt calibration and locked `val` thresholds (Issue `#5`)
 - Qualitative error analysis & CLAM-MB attention gallery (Issue `#7`)
 - Commercial-safe `v2` dataset (`CC0`/`CC-BY`, broader flora — Issue `#9`)
 - Non-North-America floristic OOD stress test (Issue `#10`)

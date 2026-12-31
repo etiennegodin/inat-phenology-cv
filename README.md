@@ -178,10 +178,10 @@ python -m plant_pheno.data.gbif_dataset generate \
 - Three-rung no-pixel baseline ladder (`Global`, `Species Prior` taxonomic backoff, `Metadata GBM`) + within-species PR-AUC diagnostic
 - Paired observer-level cluster bootstrap 95% CIs across all 6 test/OOD splits
 - Live interactive demo on [Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv) — AI-assisted web UI and Modal hosting wrapper around the core inference pipeline (Issue `#6`)
+- Post-hoc Platt calibration and `val`-locked plateau-centered per-class thresholds (`plant_pheno.calibration`, `scripts/fit_calibration.py`, `artifacts/calibration/`), with `fixed_thresholds` support in `eval` metrics (Issue `#5`)
 
 **Next:**
 
-- Post-hoc probability calibration (Platt scaling) and locked `val` per-class operating thresholds (Issue `#5`)
 - Future / `v2` backlog: qualitative error analysis & CLAM-MB attention gallery (Issue `#7`), commercial-safe `CC0`/`CC-BY` dataset without the Québec species filter (Issue `#9`), non-North-America floristic OOD stress test (Issue `#10`), and knowledge distillation to a compact student backbone (Issue `#11`)
 
 ## Limitations
@@ -189,7 +189,7 @@ python -m plant_pheno.data.gbif_dataset generate \
 - Labels are volunteer-contributed iNaturalist annotations via GBIF (`reproductiveCondition`) and carry human-level ambiguity, especially for `Flower_Budding`.
 - Observations are scoped to northeastern North America (filtered to Québec plant species); generalization outside this floristic region is untested.
 - **Data licensing:** 91.6% of v1 observations carry `CC-BY-NC-4.0` licenses (4.7% `CC-BY-4.0`, 3.7% `CC0-1.0`). Raw photos and v1 weights are therefore restricted to non-commercial research/portfolio use and are not redistributed publicly; a commercial-safe `v2` would filter to `CC0`/`CC-BY` only across a broader geographic scope.
-- Raw probabilities are currently uncalibrated (trained with `pos_weight`); post-hoc calibration and locked `val` thresholds are queued in Issue `#5`.
+- **OOD prior & calibration shift:** Post-hoc Platt calibration and per-class thresholds are fit strictly on `val` (reducing in-distribution macro ECE by 6–8×); under strong geographic or taxonomic prior shift (`test_geo_4`, `test_species`), ECE rises to `0.02–0.04` and fixed `val` thresholds do not adapt to shifted class base rates (see [docs/results.md](docs/results.md)).
 
 ## Built With
 
