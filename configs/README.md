@@ -7,7 +7,7 @@ torch_pipe --cfg job
 torch_pipe command=cache model.backbone=bioclip dataset.cache.enable=true
 torch_pipe command=train model.backbone=dinov3_vitb16 train.epochs=20
 torch_pipe command=tune tune.search_space=coarse tune.n_trials=20
-torch_pipe command=eval eval.model_name=cv_pheno_bioclip2 eval.split=test_species
+torch_pipe command=eval eval.model_name=plant_pheno_bioclip2 eval.split=test_species
 torch_pipe command=cleanlab env=colab
 torch_pipe command=options
 torch_pipe -m command=train architecture=mil_pooling,cross_attention

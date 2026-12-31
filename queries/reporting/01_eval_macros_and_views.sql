@@ -103,15 +103,15 @@ ORDER BY cv.split;
 -- Pixel-lift and finalist comparison views
 CREATE OR REPLACE VIEW lift.pixel_lift_bioclip2 AS
 SELECT *
-FROM model_deltas('cv_pheno_bioclip2', 'baseline_gbm');
+FROM model_deltas('plant_pheno_bioclip2', 'baseline_gbm');
 
 CREATE OR REPLACE VIEW lift.pixel_lift_dinov3 AS
 SELECT *
-FROM model_deltas('cv_pheno_dinov3', 'baseline_gbm');
+FROM model_deltas('plant_pheno_dinov3', 'baseline_gbm');
 
 CREATE OR REPLACE VIEW lift.bioclip2_dinov3_lift AS
 SELECT *
-FROM model_deltas('cv_pheno_bioclip2', 'cv_pheno_dinov3');
+FROM model_deltas('plant_pheno_bioclip2', 'plant_pheno_dinov3');
 
 -- Final pooled + within-species summary table macro
 CREATE OR REPLACE MACRO final_results_per_class(metric) AS TABLE
@@ -156,7 +156,7 @@ ORDER BY CASE p.model_name
     WHEN 'baseline_global'   THEN 1
     WHEN 'baseline_species'  THEN 2
     WHEN 'baseline_gbm'      THEN 3
-    WHEN 'cv_pheno_dinov3'   THEN 4
-    WHEN 'cv_pheno_bioclip2' THEN 5
+    WHEN 'plant_pheno_dinov3'   THEN 4
+    WHEN 'plant_pheno_bioclip2' THEN 5
     ELSE 99
 END;

@@ -60,4 +60,4 @@ At inference time, `plant_pheno.inference.calibration.CalibrationParams` applies
 
 ## Status
 
-CLI inference works end to end: a registered model or local/HF checkpoint takes an iNaturalist URL and returns calibrated per-class phenology probabilities, locked-threshold binary predictions, and attention weights. A live web demo is hosted on [Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv) (Static Space frontend calling a serverless Modal T4 GPU backend serving BioCLIP 2 and DINOv3).
+CLI inference works end to end: a registered model or local/HF checkpoint takes an iNaturalist URL and returns calibrated per-class phenology probabilities, locked-threshold binary predictions, and attention weights. A live web demo is hosted on [Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-plant-phenology) (Static Space frontend calling a serverless Modal T4 GPU backend serving BioCLIP 2 and DINOv3).

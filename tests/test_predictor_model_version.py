@@ -79,7 +79,7 @@ def test_predict_config_defaults_to_latest_but_accepts_version_override():
     default_config = PredictParams()
     explicit_config = PredictParams(model_name="cv_inat_v2", model_version=3)
 
-    assert default_config.model_name == "cv_pheno_bioclip"
+    assert default_config.model_name == "plant_pheno_bioclip2"
     assert default_config.model_version is None
     assert explicit_config.model_name == "cv_inat_v2"
     assert explicit_config.model_version == 3

@@ -170,7 +170,7 @@ def test_save_eval_predictions_and_duckdb_migration(tmp_path: Path):
 
     returned_id = log_model_evaluation(
         eval_db_path=db_path,
-        model_name="cv_pheno_bioclip2",
+        model_name="plant_pheno_bioclip2",
         model_version=2,
         run_id="abcdef123456",
         split="test_species",
@@ -228,7 +228,7 @@ def test_evaluation_execute_save_flags(tmp_path: Path, monkeypatch):
         training_params=training_params,
         eval_params=EvalParams(
             split="test_species",
-            model_name="cv_pheno_bioclip2",
+            model_name="plant_pheno_bioclip2",
             model_version=2,
             run_id="13a2c0e39013484599814efb261dcc52",
         ),
@@ -237,7 +237,7 @@ def test_evaluation_execute_save_flags(tmp_path: Path, monkeypatch):
     evals_df = get_model_evaluations(db_path)
     assert len(evals_df) == 1
     rel_path = evals_df.loc[0, "predictions_path"]
-    assert rel_path.startswith("eval_predictions/cv_pheno_bioclip2_v2_13a2c0e3_")
+    assert rel_path.startswith("eval_predictions/plant_pheno_bioclip2_v2_13a2c0e3_")
     assert (db_path.parent / rel_path).is_file()
 
     # 2. no_db=True without predictions_dir: side-effect free

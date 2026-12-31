@@ -10,7 +10,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 WEB_DIR = PROJECT_ROOT / "src" / "plant_pheno" / "web"
-DEFAULT_SPACE_ID = "etiennegodin/inat-phenology-cv"
+DEFAULT_SPACE_ID = "etiennegodin/inat-plant-phenology"
 DEFAULT_MODAL_URL = "https://manateetiti--inat-phenology-cv-web.us-east.modal.run"
 DEFAULT_OUT_DIR = PROJECT_ROOT / "build" / "hf_space"
 
@@ -27,7 +27,7 @@ short_description: Multi-photo plant phenology classifier (BioCLIP 2 & DINOv3)
 
 # iNaturalist Plant Phenology Predictor
 
-Interactive demo for [inat-phenology-cv](https://github.com/etiennegodin/inat-phenology-cv):
+Interactive demo for [plant-phenology](https://github.com/etiennegodin/plant-phenology):
 multi-image, multi-label plant phenology classification (**Flowering**, **Fruiting**,
 **Flower Budding**) with photo-level attention weights.
 

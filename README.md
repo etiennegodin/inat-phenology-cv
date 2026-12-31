@@ -1,15 +1,15 @@
-# inat-phenology-cv
+# plant-phenology
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![License: MIT](https://img.shields.io/badge/Code%20License-MIT-green.svg)](LICENSE)
-[![Hugging Face Space](https://img.shields.io/badge/%F0%9F%A4%97%20Live%20Demo-HF%20Space-FFD21E)](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv)
+[![Hugging Face Space](https://img.shields.io/badge/%F0%9F%A4%97%20Live%20Demo-HF%20Space-FFD21E)](https://huggingface.co/spaces/etiennegodin/inat-plant-phenology)
 
 End-to-end computer vision pipeline for classifying plant phenology (**Flowering**, **Fruiting**, **Flower Budding**) from multi-photo iNaturalist observations, built on a custom **106,634-observation / 173,675-photo** benchmark I curated from raw GBIF records.
 
 Covers the full ML lifecycle in a modular Python system: a DuckDB/SQL curation and photo-ingestion pipeline with leak-free splits, a custom 16-bit embedding cache for fast single-GPU experiments, Hydra/MLflow/Optuna training orchestration, out-of-distribution (OOD) statistical evaluation.
 
-**Try the live demo:** [Plant Phenology Predictor on Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv) — an AI-assisted web UI and Modal/HF Spaces hosting wrapper around the core inference pipeline so anyone can score an iNaturalist observation with BioCLIP 2 or DINOv3.
+**Try the live demo:** [Plant Phenology Predictor on Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-plant-phenology) — an AI-assisted web UI and Modal/HF Spaces hosting wrapper around the core inference pipeline so anyone can score an iNaturalist observation with BioCLIP 2 or DINOv3.
 
 <!-- TODO (Issue #7): add observation-bag example above plot, e.g. docs/figs/attention_example.png -->
 
@@ -93,7 +93,7 @@ _Pre-reconciliation DuckDB counts (106,634 observations, 173,709 photo links); 3
   - **Multi-photo aggregation:** Class-specific **CLAM-MB** attention MIL (producing interpretable per-photo attention weights) and spatial **Patch Cross-Attention** across variable-length bags, fed by a deterministic photo-budgeted `MaxImagesBatchSampler`.
   - **Orchestration:** Composable Hydra configs (`local` / `colab`), `pos_weight` multi-label BCE with `pr_norm_excess` early stopping, MLflow tracking/registration, and Optuna hyperparameter search.
 - **4. Statistical evaluation store (`plant_pheno.evaluation`):** Single-split and OOD evaluation pipeline logging scalar metrics to DuckDB and per-observation logits/probabilities to Parquet for hierarchical baseline comparisons, within-species diagnostics, and paired cluster bootstrapping.
-- **5. Decoupled inference & web serving (`plant_pheno.inference`, `plant_pheno.web`):** Lightweight default install (`pip install -e .`) that fetches any iNaturalist observation URL, validates/caches photos locally, and serves predictions + attention weights via CLI or FastAPI (`inat-phenology-app`).
+- **5. Decoupled inference & web serving (`plant_pheno.inference`, `plant_pheno.web`):** Lightweight default install (`pip install -e .`) that fetches any iNaturalist observation URL, validates/caches photos locally, and serves predictions + attention weights via CLI or FastAPI (`inat-plant-phenology-app`).
 
 Package layout and design trade-offs are documented in [docs/architecture.md](docs/architecture.md).
 
@@ -104,8 +104,8 @@ Package layout and design trade-offs are documented in [docs/architecture.md](do
 The project depends on the [`inat_dataset_tools`](external/inat_dataset_tools/README.md) submodule and separates lightweight inference from the training stack:
 
 ```bash
-git clone --recurse-submodules https://github.com/etiennegodin/inat-phenology-cv.git
-cd inat-phenology-cv
+git clone --recurse-submodules https://github.com/etiennegodin/plant-phenology.git
+cd plant-phenology
 
 # [client] provides iNaturalist API/photo access; [sql] provides the DuckDB/SQL pipeline
 pip install -e "external/inat_dataset_tools[client,sql]"
@@ -133,14 +133,14 @@ Requires Python 3.11+. An [environment.yaml](environment.yaml) is provided for t
 
 ```bash
 torch_pipe command=predict \
-  predict.model_name=cv_pheno_bioclip2 \
+  predict.model_name=plant_pheno_bioclip2 \
   predict.urls=["https://www.inaturalist.ca/observations/303786110"]
 ```
 
 ```bash
 torch_pipe command=cache model.backbone=bioclip2 dataset.cache.enable=true
 torch_pipe command=train model.backbone=bioclip2 dataset.cache.enable=true
-torch_pipe command=eval eval.model_name=cv_pheno_bioclip2 eval.split=test_species
+torch_pipe command=eval eval.model_name=plant_pheno_bioclip2 eval.split=test_species
 torch_pipe command=tune tune.search_space=coarse
 
 # compare aggregation strategies in one sweep
@@ -177,7 +177,7 @@ python -m plant_pheno.data.gbif_dataset generate \
 - Controlled backbone × aggregator benchmark (`BioCLIP`, `BioCLIP 2`, `DINOv3` × `CLAM-MB`, `Cross-Attention`)
 - Three-rung no-pixel baseline ladder (`Global`, `Species Prior` taxonomic backoff, `Metadata GBM`) + within-species PR-AUC diagnostic
 - Paired observer-level cluster bootstrap 95% CIs across all 6 test/OOD splits
-- Live interactive demo on [Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-phenology-cv) — AI-assisted web UI and Modal hosting wrapper around the core inference pipeline (Issue `#6`)
+- Live interactive demo on [Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-plant-phenology) — AI-assisted web UI and Modal hosting wrapper around the core inference pipeline (Issue `#6`)
 - Post-hoc Platt calibration and `val`-locked plateau-centered per-class thresholds (`plant_pheno.calibration`, `scripts/fit_calibration.py`, `artifacts/calibration/`), with `fixed_thresholds` support in `eval` metrics (Issue `#5`)
 
 **Next:**

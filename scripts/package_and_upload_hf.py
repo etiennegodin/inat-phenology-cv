@@ -17,7 +17,7 @@ from pathlib import Path
 DEFAULT_DATASET_ROOT = (
     Path(__file__).resolve().parents[1] / "datasets" / "gbif_cv_pheno"
 )
-DEFAULT_REPO_ID = "etiennegodin/gbif_cv_pheno"
+DEFAULT_REPO_ID = "etiennegodin/inat-plant-phenology-cc-by-nc-107k"
 
 
 def _iter_jpgs(photo_dir: Path) -> list[Path]:

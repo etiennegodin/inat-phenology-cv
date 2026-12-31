@@ -122,17 +122,17 @@ def test_resolve_falls_back_to_hf_hub_and_handles_missing_calibration(
 
     ckpt, cal, uri = resolve_checkpoint_and_calibration(
         checkpoint_path=tmp_path / "does_not_exist.pth",
-        hf_repo_id="etiennegodin/inat-phenology-models",
-        hf_filename="bioclip2_v1.pth",
+        hf_repo_id="etiennegodin/plant-phenology-bioclip2",
+        hf_filename="model.pth",
         hf_calibration_filename="calibration.json",
     )
 
     assert ckpt == remote_ckpt
     assert cal is None
-    assert uri == "hf://etiennegodin/inat-phenology-models/bioclip2_v1.pth"
+    assert uri == "hf://etiennegodin/plant-phenology-bioclip2/model.pth"
     assert calls == [
-        ("etiennegodin/inat-phenology-models", "bioclip2_v1.pth"),
-        ("etiennegodin/inat-phenology-models", "calibration.json"),
+        ("etiennegodin/plant-phenology-bioclip2", "model.pth"),
+        ("etiennegodin/plant-phenology-bioclip2", "calibration.json"),
     ]
 
 
@@ -146,11 +146,11 @@ def test_resolve_raises_when_neither_local_nor_hf_available(tmp_path: Path):
 def test_load_settings_parses_hf_and_multi_model_json(tmp_path: Path):
     settings = load_settings(
         {
-            "INAT_APP_MODEL_NAME": "cv_pheno_bioclip2",
+            "INAT_APP_MODEL_NAME": "plant_pheno_bioclip2",
             "INAT_APP_MODEL_VERSION": "2",
             "INAT_APP_CHECKPOINT_PATH": str(tmp_path / "bio.pth"),
-            "INAT_APP_HF_REPO_ID": "etiennegodin/pheno-models",
-            "INAT_APP_HF_FILENAME": "bioclip2.pth",
+            "INAT_APP_HF_REPO_ID": "etiennegodin/plant-phenology-bioclip2",
+            "INAT_APP_HF_FILENAME": "model.pth",
             "INAT_APP_DB_PATH": str(tmp_path / "serving.duckdb"),
             "INAT_APP_PHOTO_CACHE_DIR": str(tmp_path / "photos"),
         }
@@ -158,20 +158,20 @@ def test_load_settings_parses_hf_and_multi_model_json(tmp_path: Path):
 
     assert len(settings.model_specs) == 1
     spec = settings.model_specs[0]
-    assert spec.name == "cv_pheno_bioclip2"
+    assert spec.name == "plant_pheno_bioclip2"
     assert spec.version == 2
     assert spec.checkpoint_path == str(tmp_path / "bio.pth")
-    assert spec.hf_repo_id == "etiennegodin/pheno-models"
-    assert spec.hf_filename == "bioclip2.pth"
+    assert spec.hf_repo_id == "etiennegodin/plant-phenology-bioclip2"
+    assert spec.hf_filename == "model.pth"
     assert spec.hf_calibration_filename == "calibration.json"
 
     models = list_configured_models(
         (
-            ModelSpec(name="cv_pheno_bioclip2", version=1, description="BioCLIP 2"),
-            ModelSpec(name="cv_pheno_dinov3", version=1, description="DINOv3"),
+            ModelSpec(name="plant_pheno_bioclip2", version=2, description="BioCLIP 2"),
+            ModelSpec(name="plant_pheno_dinov3", version=1, description="DINOv3"),
         )
     )
-    assert [m.name for m in models] == ["cv_pheno_bioclip2", "cv_pheno_dinov3"]
+    assert [m.name for m in models] == ["plant_pheno_bioclip2", "plant_pheno_dinov3"]
 
 
 def test_predict_endpoint_maps_model_load_error_to_404(tmp_path: Path):

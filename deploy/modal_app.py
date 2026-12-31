@@ -13,20 +13,20 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 
 MODELS_CONFIG = [
     {
-        "name": "cv_pheno_bioclip2",
-        "version": 1,
+        "name": "plant_pheno_bioclip2",
+        "version": 2,
         "description": "BioCLIP 2 (1-block unfrozen) + CLAM-MB MIL",
-        "hf_repo_id": "etiennegodin/inat-phenology-models",
-        "hf_filename": "checkpoints/13a2c0e39013484599814efb261dcc52.pth",
-        "hf_calibration_filename": "checkpoints/bioclip2_calibration.json",
+        "hf_repo_id": "etiennegodin/plant-phenology-bioclip2",
+        "hf_filename": "model.pth",
+        "hf_calibration_filename": "calibration.json",
     },
     {
-        "name": "cv_pheno_dinov3",
+        "name": "plant_pheno_dinov3",
         "version": 1,
         "description": "DINOv3 ViT-B/16 (frozen) + Patch Cross-Attention",
-        "hf_repo_id": "etiennegodin/inat-phenology-models",
-        "hf_filename": "checkpoints/6b00e7f8cb8d4768a2c845f0f03e0c71.pth",
-        "hf_calibration_filename": "checkpoints/dinov3_calibration.json",
+        "hf_repo_id": "etiennegodin/plant-phenology-dinov3",
+        "hf_filename": "model.pth",
+        "hf_calibration_filename": "calibration.json",
     },
 ]
 
@@ -74,8 +74,8 @@ image = (
             "INAT_APP_DB_PATH": "/tmp/inat_app/inference.duckdb",
             "INAT_APP_PHOTO_CACHE_DIR": "/tmp/inat_app/photos",
             "INAT_APP_SQL_DIR": "/app/queries",
-            "INAT_APP_MODEL_NAME": "cv_pheno_bioclip2",
-            "INAT_APP_MODEL_VERSION": "1",
+            "INAT_APP_MODEL_NAME": "plant_pheno_bioclip2",
+            "INAT_APP_MODEL_VERSION": "2",
             "INAT_APP_MODELS_JSON": json.dumps(MODELS_CONFIG),
         }
     )

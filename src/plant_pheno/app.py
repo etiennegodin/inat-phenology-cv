@@ -179,7 +179,7 @@ class ObservationMetadataResponse(BaseModel):
 def _fetch_inat_json(url: str, timeout: float = 8.0) -> dict:
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "inat-phenology-cv/1.0"},
+        headers={"User-Agent": "plant-phenology/1.0"},
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
@@ -237,7 +237,7 @@ def _fetch_original_photo(photo_id: int, cache_dir: Path) -> Path | None:
                 url = f"{host}/{photo_id}/{size}.{ext}"
                 req = urllib.request.Request(
                     url,
-                    headers={"User-Agent": "inat-phenology-cv/1.0"},
+                    headers={"User-Agent": "plant-phenology/1.0"},
                 )
                 try:
                     with urllib.request.urlopen(req, timeout=8.0) as resp:

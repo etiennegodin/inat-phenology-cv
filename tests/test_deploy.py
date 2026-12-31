@@ -79,11 +79,22 @@ def test_modal_app_models_config_parses_cleanly(monkeypatch):
 
     specs = _parse_model_specs(
         {"INAT_APP_MODELS_JSON": json.dumps(modal_app.MODELS_CONFIG)},
-        default_name="cv_pheno_bioclip2",
-        default_version=1,
+        default_name="plant_pheno_bioclip2",
+        default_version=2,
     )
     assert len(specs) == len(modal_app.MODELS_CONFIG)
-    assert {spec.name for spec in specs} == {"cv_pheno_bioclip2", "cv_pheno_dinov3"}
+    by_name = {spec.name: spec for spec in specs}
+    assert set(by_name) == {"plant_pheno_bioclip2", "plant_pheno_dinov3"}
+    assert by_name["plant_pheno_bioclip2"].version == 2
+    assert by_name["plant_pheno_bioclip2"].hf_repo_id == (
+        "etiennegodin/plant-phenology-bioclip2"
+    )
+    assert by_name["plant_pheno_dinov3"].version == 1
+    assert by_name["plant_pheno_dinov3"].hf_repo_id == (
+        "etiennegodin/plant-phenology-dinov3"
+    )
+    assert all(spec.hf_filename == "model.pth" for spec in specs)
+    assert all(spec.hf_calibration_filename == "calibration.json" for spec in specs)
 
 
 def test_modal_app_lifecycle_smoke(monkeypatch, tmp_path: Path):
@@ -141,7 +152,7 @@ def test_modal_app_lifecycle_smoke(monkeypatch, tmp_path: Path):
         models_res = client.get("/api/models")
         assert models_res.status_code == 200
         model_names = {m["name"] for m in models_res.json()["models"]}
-        assert model_names == {"cv_pheno_bioclip2", "cv_pheno_dinov3"}
+        assert model_names == {"plant_pheno_bioclip2", "plant_pheno_dinov3"}
 
 
 def test_deploy_hf_space_stages_valid_bundle(tmp_path: Path):
@@ -162,3 +173,77 @@ def test_deploy_hf_space_stages_valid_bundle(tmp_path: Path):
     assert (staged / "static" / "styles.css").is_file()
     assert (staged / "static" / "app.js").is_file()
     assert (staged / "README.md").is_file()
+
+
+def test_upload_model_hf_commits_model_calibration_and_metadata(
+    tmp_path: Path, monkeypatch
+):
+    from plant_pheno.inference.calibration import CalibrationParams
+
+    upload_mod = _load_module_from_path(
+        "test_upload_model_hf", ROOT_DIR / "scripts" / "upload_model_hf.py"
+    )
+
+    run_id = "13a2c0e39013484599814efb261dcc52"
+    ckpt_dir = tmp_path / "checkpoints"
+    cal_dir = tmp_path / "calibration"
+    ckpt_dir.mkdir()
+    cal_dir.mkdir()
+    ckpt_file = ckpt_dir / f"{run_id}.pth"
+    ckpt_file.write_bytes(b"fake-weights")
+    cal_file = CalibrationParams(
+        scales=np.array([1.0, 1.0, 1.0]),
+        biases=np.array([0.0, -1.0, -1.5]),
+        thresholds=np.array([0.45, 0.50, 0.33]),
+        method="platt",
+    ).to_json(cal_dir / f"{run_id}.calibration.json")
+
+    events: dict[str, object] = {}
+
+    class _FakeOp:
+        def __init__(self, path_in_repo: str, path_or_fileobj: str) -> None:
+            self.path_in_repo = path_in_repo
+            self.path_or_fileobj = path_or_fileobj
+
+    class _FakeHfApi:
+        def __init__(self, token=None) -> None:
+            events["token"] = token
+
+        def create_repo(self, **kwargs):
+            events["create_repo"] = kwargs
+
+        def create_commit(self, **kwargs):
+            events["commit_paths"] = [op.path_in_repo for op in kwargs["operations"]]
+            events["commit_repo"] = kwargs["repo_id"]
+            return SimpleNamespace(commit_url="https://huggingface.co/fake/commit/1")
+
+        def create_tag(self, **kwargs):
+            events["tag"] = kwargs["tag"]
+
+    fake_hf = types.ModuleType("huggingface_hub")
+    fake_hf.HfApi = _FakeHfApi  # type: ignore[attr-defined]
+    fake_hf.CommitOperationAdd = _FakeOp  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hf)
+
+    resolved_ckpt, resolved_cal = upload_mod.resolve_local_artifacts(
+        run_id=run_id,
+        checkpoint_dir=ckpt_dir,
+        calibration_dir=cal_dir,
+    )
+    assert resolved_ckpt == ckpt_file
+    assert resolved_cal == cal_file
+
+    meta = upload_mod.upload_model_artifacts(
+        run_id=run_id,
+        repo_id="etiennegodin/plant-phenology-bioclip2",
+        model_name="plant_pheno_bioclip2",
+        model_version=2,
+        checkpoint_path=resolved_ckpt,
+        calibration_path=resolved_cal,
+        tag="v2",
+    )
+    assert meta["run_id"] == run_id
+    assert meta["model_version"] == 2
+    assert events["commit_repo"] == "etiennegodin/plant-phenology-bioclip2"
+    assert events["commit_paths"] == ["model.pth", "calibration.json", "metadata.json"]
+    assert events["tag"] == "v2"
