@@ -465,6 +465,81 @@ def test_history_endpoints_return_saved_predictions_and_detail(app_setup):
     assert detail["photos"][0]["attention"]["Flowering"] == pytest.approx(0.7)
 
 
+def test_history_endpoint_supports_filters(app_setup):
+    application, pipeline, _ = app_setup
+    with duckdb.connect(pipeline.db_path) as con:
+        con.execute(
+            """
+            CREATE TABLE serving.observations (
+                observation_id BIGINT PRIMARY KEY,
+                taxon BIGINT
+            )
+            """
+        )
+        con.execute(
+            """
+            CREATE TABLE serving.models (
+                model_id INT PRIMARY KEY,
+                class_name VARCHAR,
+                model_name VARCHAR,
+                model_version INT,
+                model_uri VARCHAR,
+                thresholds FLOAT[]
+            )
+            """
+        )
+        con.execute(
+            """
+            CREATE TABLE serving.predictions (
+                observation_id BIGINT,
+                model_id INT,
+                raw_preds FLOAT[],
+                bin_preds INT[],
+                predicted_at TIMESTAMP
+            )
+            """
+        )
+        con.executemany(
+            "INSERT INTO serving.observations VALUES (?, ?)",
+            [(10, 50712), (20, 99999)],
+        )
+        con.executemany(
+            "INSERT INTO serving.models VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (1, "Pheno", "model-a", 1, "models:/model-a/1", [0.5, 0.5, 0.5]),
+                (2, "Pheno", "model-b", 1, "models:/model-b/1", [0.5, 0.5, 0.5]),
+            ],
+        )
+        con.executemany(
+            "INSERT INTO serving.predictions VALUES (?, ?, ?, ?, ?)",
+            [
+                (10, 1, [0.9, 0.1, 0.2], [1, 0, 0], "2026-12-30 12:00:00"),
+                (20, 2, [0.2, 0.8, 0.7], [0, 1, 1], "2026-12-01 12:00:00"),
+            ],
+        )
+
+    with TestClient(application) as client:
+        all_res = client.get("/api/history").json()
+        assert all_res["available_models"] == ["model-a", "model-b"]
+        assert [e["taxon_id"] for e in all_res["entries"]] == [50712, 99999]
+
+        by_model = client.get("/api/history", params={"model_name": "model-b"}).json()
+        assert [e["observation_id"] for e in by_model["entries"]] == [20]
+
+        by_taxon = client.get("/api/history", params={"taxon_id": 50712}).json()
+        assert [e["observation_id"] for e in by_taxon["entries"]] == [10]
+
+        by_time = client.get(
+            "/api/history", params={"since": "2026-12-20 00:00:00"}
+        ).json()
+        assert [e["observation_id"] for e in by_time["entries"]] == [10]
+
+        by_labels = client.get(
+            "/api/history", params=[("label", "Fruiting"), ("label", "Flower_Budding")]
+        ).json()
+        assert [e["observation_id"] for e in by_labels["entries"]] == [20]
+
+
 def test_static_assets_are_served(app_setup):
     application, _, _ = app_setup
 

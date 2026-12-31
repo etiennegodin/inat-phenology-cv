@@ -146,6 +146,7 @@ class ModelLoadResponse(BaseModel):
 class HistoryEntry(BaseModel):
     observation_id: int
     observation_url: str
+    taxon_id: int | None = None
     model_name: str
     model_version: int | None
     model_uri: str
@@ -156,6 +157,7 @@ class HistoryEntry(BaseModel):
 
 class HistoryListResponse(BaseModel):
     entries: list[HistoryEntry]
+    available_models: list[str] = Field(default_factory=list)
 
 
 class PhenologyHistogram(BaseModel):
@@ -170,6 +172,7 @@ class ObservationMetadataResponse(BaseModel):
     taxon_id: int | None = None
     species_name: str | None = None
     common_name: str | None = None
+    observer: str | None = None
     observed_on: str | None = None
     observed_month: int | None = None
     place_guess: str | None = None
@@ -269,6 +272,8 @@ def fetch_inat_observation_metadata(
     obs = results[0]
     taxon = obs.get("taxon") or {}
     taxon_id = taxon.get("id")
+    user = obs.get("user") or {}
+    observer = (user.get("name") or "").strip() or user.get("login")
     observed_on = obs.get("observed_on")
     observed_month: int | None = None
     if isinstance(observed_on, str) and len(observed_on.split("-")) >= 2:
@@ -287,6 +292,7 @@ def fetch_inat_observation_metadata(
         taxon_id=int(taxon_id) if taxon_id is not None else None,
         species_name=taxon.get("name"),
         common_name=taxon.get("preferred_common_name"),
+        observer=observer,
         observed_on=observed_on,
         observed_month=observed_month,
         place_guess=obs.get("place_guess"),
@@ -531,13 +537,74 @@ def _photo_ids_for_observation(db_path: str, observation_id: int) -> list[int]:
     return [int(row[0]) for row in rows]
 
 
-def _query_history(db_path: str, limit: int) -> list[HistoryEntry]:
+def _query_history(
+    db_path: str,
+    limit: int,
+    model_name: str | None = None,
+    taxon_id: int | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    labels: list[str] | None = None,
+) -> tuple[list[HistoryEntry], list[str]]:
     if not Path(db_path).exists():
-        return []
+        return [], []
     try:
         with DuckDBAdapter(db_path) as con:
-            rows = con.execute(
+            has_obs_table = bool(
+                con.execute(
+                    """
+                    SELECT 1
+                    FROM information_schema.tables
+                    WHERE table_schema = 'serving'
+                      AND table_name = 'observations'
+                    LIMIT 1
+                    """
+                ).fetchone()
+            )
+            model_rows = con.execute(
                 """
+                SELECT DISTINCT m.model_name
+                FROM serving.models m
+                JOIN serving.predictions p ON p.model_id = m.model_id
+                ORDER BY m.model_name
+                """
+            ).fetchall()
+            available_models = [str(r[0]) for r in model_rows if r[0] is not None]
+
+            if taxon_id is not None and not has_obs_table:
+                return [], available_models
+
+            taxon_select = (
+                "o.taxon AS taxon_id" if has_obs_table else "NULL AS taxon_id"
+            )
+            obs_join = (
+                "LEFT JOIN serving.observations o "
+                "ON p.observation_id = o.observation_id"
+                if has_obs_table
+                else ""
+            )
+            where_clauses: list[str] = []
+            params: list[object] = []
+            if model_name:
+                where_clauses.append("m.model_name = ?")
+                params.append(model_name)
+            if taxon_id is not None:
+                where_clauses.append("o.taxon = ?")
+                params.append(taxon_id)
+            if since:
+                where_clauses.append("p.predicted_at >= CAST(? AS TIMESTAMP)")
+                params.append(since)
+            if until:
+                where_clauses.append("p.predicted_at <= CAST(? AS TIMESTAMP)")
+                params.append(until)
+
+            where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+            # Fetch extra rows if post-filtering by predicted labels.
+            sql_limit = limit if not labels else max(limit * 10, 500)
+            params.append(sql_limit)
+
+            rows = con.execute(
+                f"""
                 SELECT
                     p.observation_id,
                     m.model_name,
@@ -547,22 +614,26 @@ def _query_history(db_path: str, limit: int) -> list[HistoryEntry]:
                     p.raw_preds,
                     p.bin_preds,
                     CAST(p.predicted_at AS VARCHAR) AS predicted_at,
-                    ph.first_photo_id
+                    ph.first_photo_id,
+                    {taxon_select}
                 FROM serving.predictions p
                 JOIN serving.models m ON p.model_id = m.model_id
+                {obs_join}
                 LEFT JOIN (
                     SELECT observation_id, MIN(photo_id) AS first_photo_id
                     FROM serving.photos
                     GROUP BY observation_id
                 ) ph ON p.observation_id = ph.observation_id
+                {where_sql}
                 ORDER BY p.predicted_at DESC
                 LIMIT ?
                 """,
-                [limit],
+                params,
             ).fetchall()
-    except duckdb.CatalogException:
-        return []
+    except (duckdb.CatalogException, duckdb.ConversionException):
+        return [], []
 
+    required_labels = {lbl for lbl in (labels or []) if lbl in CLASS_ORDER}
     entries: list[HistoryEntry] = []
     for row in rows:
         (
@@ -575,16 +646,31 @@ def _query_history(db_path: str, limit: int) -> list[HistoryEntry]:
             bin_preds,
             pred_at,
             first_photo_id,
+            row_taxon_id,
         ) = row
         thresh_list = list(thresholds or [0.5] * len(CLASS_ORDER))
         raw_list = list(raw_preds or [])
         bin_list = list(bin_preds or [])
         if not (len(raw_list) == len(bin_list) == len(thresh_list) == len(CLASS_ORDER)):
             continue
+        label_preds = [
+            LabelPrediction(
+                name=class_name,
+                score=float(raw_list[i]),
+                threshold=float(thresh_list[i]),
+                predicted=bool(bin_list[i]),
+            )
+            for i, class_name in enumerate(CLASS_ORDER)
+        ]
+        if required_labels:
+            predicted_names = {lp.name for lp in label_preds if lp.predicted}
+            if not required_labels.issubset(predicted_names):
+                continue
         entries.append(
             HistoryEntry(
                 observation_id=int(obs_id),
                 observation_url=f"https://www.inaturalist.org/observations/{int(obs_id)}",
+                taxon_id=int(row_taxon_id) if row_taxon_id is not None else None,
                 model_name=str(m_name),
                 model_version=int(m_ver) if m_ver is not None else None,
                 model_uri=str(m_uri),
@@ -594,18 +680,12 @@ def _query_history(db_path: str, limit: int) -> list[HistoryEntry]:
                     if first_photo_id is not None
                     else None
                 ),
-                labels=[
-                    LabelPrediction(
-                        name=class_name,
-                        score=float(raw_list[i]),
-                        threshold=float(thresh_list[i]),
-                        predicted=bool(bin_list[i]),
-                    )
-                    for i, class_name in enumerate(CLASS_ORDER)
-                ],
+                labels=label_preds,
             )
         )
-    return entries
+        if len(entries) >= limit:
+            break
+    return entries, available_models
 
 
 def _query_history_detail(
@@ -1151,9 +1231,27 @@ def create_app(
         )
 
     @application.get("/api/history", response_model=HistoryListResponse)
-    def history(limit: int = Query(default=25, ge=1, le=200)) -> HistoryListResponse:
-        entries = _query_history(settings.inference_params.db_path, limit=limit)
-        return HistoryListResponse(entries=entries)
+    def history(
+        limit: int = Query(default=25, ge=1, le=200),
+        model_name: str | None = Query(default=None),
+        taxon_id: int | None = Query(default=None),
+        since: str | None = Query(default=None),
+        until: str | None = Query(default=None),
+        label: list[str] | None = Query(default=None),
+    ) -> HistoryListResponse:
+        entries, available_models = _query_history(
+            settings.inference_params.db_path,
+            limit=limit,
+            model_name=model_name,
+            taxon_id=taxon_id,
+            since=since,
+            until=until,
+            labels=label,
+        )
+        return HistoryListResponse(
+            entries=entries,
+            available_models=available_models,
+        )
 
     @application.get("/api/history/{observation_id}", response_model=PredictionResponse)
     def history_detail(

@@ -83,6 +83,13 @@ const exportJsonButton = document.querySelector("#export-json");
 
 // History view elements
 const historyRefreshButton = document.querySelector("#history-refresh");
+const historyFilterClearButton = document.querySelector("#history-filter-clear");
+const historyFilterModel = document.querySelector("#history-filter-model");
+const historyFilterTime = document.querySelector("#history-filter-time");
+const historyFilterTaxon = document.querySelector("#history-filter-taxon");
+const historyFilterLabelInputs = document.querySelectorAll(
+  'input[name="history-label"]'
+);
 const historyStatus = document.querySelector("#history-status");
 const historyTableBody = document.querySelector("#history-table-body");
 
@@ -540,6 +547,7 @@ async function loadObservationMetadata(observationId) {
   histogramSection?.classList.remove("hidden");
   document.querySelector("#meta-species").textContent = "Loading species info…";
   document.querySelector("#meta-common").textContent = "";
+  document.querySelector("#meta-observer").textContent = "—";
   document.querySelector("#meta-date").textContent = "—";
   document.querySelector("#meta-place").textContent = "—";
   document.querySelector("#histogram-container").replaceChildren();
@@ -551,6 +559,8 @@ async function loadObservationMetadata(observationId) {
     document.querySelector("#meta-species").textContent =
       meta.species_name || "Unknown species";
     document.querySelector("#meta-common").textContent = meta.common_name || "";
+    document.querySelector("#meta-observer").textContent =
+      meta.observer || "Unknown";
     document.querySelector("#meta-date").textContent = meta.observed_on || "Unknown";
     document.querySelector("#meta-place").textContent = meta.place_guess || "Unknown";
     renderHistogramSvg(meta.histogram, meta.observed_month);
@@ -706,7 +716,7 @@ function renderFeaturedPhoto(data) {
     const badge = document.createElement("span");
     badge.className = "badge badge-present";
     const labelText = CLASS_LABELS[topLabel] ?? topLabel;
-    badge.textContent = `Photo ${index + 1} · ${labelText} ${(topWeight * 100).toFixed(0)}%`;
+    badge.textContent = `Photo ${index + 1} · ${(topWeight * 100).toFixed(0)}% ${labelText} attention`;
     header.append(badge);
   }
   card.append(header);
@@ -1123,18 +1133,79 @@ exportCsvButton.addEventListener("click", () => {
 });
 
 // History
+function getHistoryFilterParams() {
+  const params = new URLSearchParams({ limit: "50" });
+  const modelName = historyFilterModel?.value.trim() || "";
+  const timeRange = historyFilterTime?.value || "";
+  const taxonRaw = historyFilterTaxon?.value.trim() || "";
+  const selectedLabels = Array.from(historyFilterLabelInputs)
+    .filter((input) => input.checked)
+    .map((input) => input.value);
+
+  if (modelName) {
+    params.set("model_name", modelName);
+  }
+  if (taxonRaw && /^\d+$/.test(taxonRaw)) {
+    params.set("taxon_id", taxonRaw);
+  }
+  if (timeRange) {
+    const hoursMap = { "24h": 24, "7d": 24 * 7, "30d": 24 * 30 };
+    const hours = hoursMap[timeRange];
+    if (hours) {
+      const cutoff = new Date(Date.now() - hours * 60 * 60 * 1000);
+      params.set("since", cutoff.toISOString().slice(0, 19).replace("T", " "));
+    }
+  }
+  for (const lbl of selectedLabels) {
+    params.append("label", lbl);
+  }
+
+  const hasFilters = Boolean(
+    modelName || timeRange || taxonRaw || selectedLabels.length > 0
+  );
+  if (historyFilterClearButton) {
+    historyFilterClearButton.classList.toggle("hidden", !hasFilters);
+  }
+  return { params, hasFilters };
+}
+
+function updateHistoryModelOptions(availableModels) {
+  if (!historyFilterModel || !Array.isArray(availableModels)) return;
+  const currentValue = historyFilterModel.value;
+  const allOption = document.createElement("option");
+  allOption.value = "";
+  allOption.textContent = "All models";
+  const options = [allOption];
+  for (const name of availableModels) {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    if (name === currentValue) {
+      opt.selected = true;
+    }
+    options.push(opt);
+  }
+  historyFilterModel.replaceChildren(...options);
+}
+
 async function loadHistory() {
   historyStatus.textContent = "Loading recent predictions…";
+  const { params, hasFilters } = getHistoryFilterParams();
   try {
-    const res = await fetch(apiUrl("/api/history?limit=30"));
+    const res = await fetch(apiUrl(`/api/history?${params.toString()}`));
     if (!res.ok) throw new Error("Failed to load history.");
     const data = await res.json();
+    updateHistoryModelOptions(data.available_models);
     historyTableBody.replaceChildren();
     if (!data.entries || data.entries.length === 0) {
-      historyStatus.textContent = "No predictions recorded yet.";
+      historyStatus.textContent = hasFilters
+        ? "No predictions match the active filters."
+        : "No predictions recorded yet.";
       return;
     }
-    historyStatus.textContent = `Showing ${data.entries.length} recent predictions.`;
+    historyStatus.textContent = hasFilters
+      ? `Showing ${data.entries.length} filtered predictions.`
+      : `Showing ${data.entries.length} recent predictions.`;
 
     for (const entry of data.entries) {
       const tr = document.createElement("tr");
@@ -1151,9 +1222,18 @@ async function loadHistory() {
         thumb.onerror = () => thumb.remove();
         obsWrap.append(thumb);
       }
+      const obsMeta = document.createElement("div");
+      obsMeta.className = "history-obs-meta";
       const obsText = document.createElement("span");
       obsText.textContent = `#${entry.observation_id}`;
-      obsWrap.append(obsText);
+      obsMeta.append(obsText);
+      if (entry.taxon_id !== null && entry.taxon_id !== undefined) {
+        const taxonText = document.createElement("span");
+        taxonText.className = "history-taxon-id";
+        taxonText.textContent = `Taxon ${entry.taxon_id}`;
+        obsMeta.append(taxonText);
+      }
+      obsWrap.append(obsMeta);
       obsTd.append(obsWrap);
 
       const modelTd = document.createElement("td");
@@ -1194,6 +1274,28 @@ async function loadHistory() {
 }
 
 historyRefreshButton.addEventListener("click", loadHistory);
+historyFilterModel?.addEventListener("change", loadHistory);
+historyFilterTime?.addEventListener("change", loadHistory);
+
+let taxonFilterTimer = null;
+historyFilterTaxon?.addEventListener("input", () => {
+  clearTimeout(taxonFilterTimer);
+  taxonFilterTimer = setTimeout(loadHistory, 250);
+});
+
+for (const input of historyFilterLabelInputs) {
+  input.addEventListener("change", loadHistory);
+}
+
+historyFilterClearButton?.addEventListener("click", () => {
+  if (historyFilterModel) historyFilterModel.value = "";
+  if (historyFilterTime) historyFilterTime.value = "";
+  if (historyFilterTaxon) historyFilterTaxon.value = "";
+  for (const input of historyFilterLabelInputs) {
+    input.checked = false;
+  }
+  loadHistory();
+});
 
 // Initial load
 loadModels();
