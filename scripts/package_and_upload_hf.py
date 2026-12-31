@@ -241,11 +241,106 @@ def parse_args() -> argparse.Namespace:
         help="Optional frozen split manifest parquet uploaded under manifests/.",
     )
     parser.add_argument(
+        "--tag",
+        default=None,
+        help="Optional git tag to create on the HF dataset repo (e.g. v1).",
+    )
+    parser.add_argument(
         "--public",
         action="store_true",
         help="Create/keep repo public instead of private.",
     )
     return parser.parse_args()
+
+
+SPLIT_PARQUETS = (
+    "train.parquet",
+    "val.parquet",
+    "test.parquet",
+    "test_geo_1.parquet",
+    "test_geo_2.parquet",
+    "test_geo_3.parquet",
+    "test_geo_4.parquet",
+    "test_species.parquet",
+)
+
+
+def upload_v1_metadata_and_splits(
+    *,
+    repo_id: str,
+    v1_export_dir: Path,
+    private: bool,
+    readme_path: Path | None = None,
+    manifest_path: Path | None = None,
+) -> None:
+    """Upload split Parquets to ``data/``, attribution to root, and optional docs."""
+    from huggingface_hub import CommitOperationAdd, HfApi
+
+    api = HfApi()
+    api.create_repo(
+        repo_id=repo_id, repo_type="dataset", private=private, exist_ok=True
+    )
+
+    operations: list[CommitOperationAdd] = []
+    for name in SPLIT_PARQUETS:
+        src = v1_export_dir / name
+        if src.is_file():
+            operations.append(
+                CommitOperationAdd(
+                    path_in_repo=f"data/{name}",
+                    path_or_fileobj=str(src),
+                )
+            )
+
+    attr_file = v1_export_dir / "photo_attribution.parquet"
+    if attr_file.is_file():
+        operations.append(
+            CommitOperationAdd(
+                path_in_repo="photo_attribution.parquet",
+                path_or_fileobj=str(attr_file),
+            )
+        )
+
+    photo_obs_file = v1_export_dir / "photo_observations.parquet"
+    if photo_obs_file.is_file():
+        operations.append(
+            CommitOperationAdd(
+                path_in_repo="manifests/photo_observations.parquet",
+                path_or_fileobj=str(photo_obs_file),
+            )
+        )
+
+    if readme_path is not None:
+        if not readme_path.is_file():
+            raise FileNotFoundError(f"Dataset README not found: {readme_path}")
+        operations.append(
+            CommitOperationAdd(
+                path_in_repo="README.md",
+                path_or_fileobj=str(readme_path),
+            )
+        )
+
+    if manifest_path is not None:
+        if not manifest_path.is_file():
+            raise FileNotFoundError(f"Manifest not found: {manifest_path}")
+        operations.append(
+            CommitOperationAdd(
+                path_in_repo=f"manifests/{manifest_path.name}",
+                path_or_fileobj=str(manifest_path),
+            )
+        )
+
+    if operations:
+        print(
+            f"[create_commit] Uploading {len(operations)} metadata/split files "
+            f"to {repo_id}"
+        )
+        api.create_commit(
+            repo_id=repo_id,
+            repo_type="dataset",
+            operations=operations,
+            commit_message=f"Upload split parquets and metadata ({v1_export_dir.name})",
+        )
 
 
 def main() -> None:
@@ -281,7 +376,7 @@ def main() -> None:
     uploaded_v1_exports = False
 
     if args.dataset in {"v1", "v1_full", "all"}:
-        v1_tar_dir = stage_dir / "photos" / "v1"
+        v1_tar_dir = stage_dir / "photos" / "core"
         pack_sharded_tars(
             photo_dir=dataset_root / "photos" / "train",
             out_dir=v1_tar_dir,
@@ -290,24 +385,24 @@ def main() -> None:
         )
         v1_export_dir = _resolve_v1_export(dataset_root, args.v1_export_dir)
         if not args.skip_upload:
-            upload_folder_to_hf(
+            upload_v1_metadata_and_splits(
                 repo_id=args.repo_id,
-                local_dir=v1_export_dir,
-                path_in_repo=f"exports/v1/{v1_export_dir.name}",
+                v1_export_dir=v1_export_dir,
                 private=private,
-                commit_message=f"Upload v1 parquet exports ({v1_export_dir.name})",
+                readme_path=args.readme_path,
+                manifest_path=args.manifest_path,
             )
             uploaded_v1_exports = True
             upload_folder_to_hf(
                 repo_id=args.repo_id,
                 local_dir=v1_tar_dir,
-                path_in_repo="photos/v1",
+                path_in_repo="photos/core",
                 private=private,
-                commit_message="Upload v1 sharded photo tars",
+                commit_message="Upload core split sharded photo tars",
                 large_folder_root=stage_dir,
             )
     if args.dataset in {"v1_tests", "v1_full", "all"}:
-        v1_tests_tar_dir = stage_dir / "photos" / "v1_tests"
+        v1_tests_tar_dir = stage_dir / "photos" / "ood"
         pack_sharded_tars(
             photo_dir=dataset_root / "photos" / "tests",
             out_dir=v1_tests_tar_dir,
@@ -317,54 +412,34 @@ def main() -> None:
         v1_export_dir = _resolve_v1_export(dataset_root, args.v1_export_dir)
         if not args.skip_upload:
             if not uploaded_v1_exports:
-                upload_folder_to_hf(
+                upload_v1_metadata_and_splits(
                     repo_id=args.repo_id,
-                    local_dir=v1_export_dir,
-                    path_in_repo=f"exports/v1/{v1_export_dir.name}",
+                    v1_export_dir=v1_export_dir,
                     private=private,
-                    commit_message=f"Upload v1 parquet exports ({v1_export_dir.name})",
+                    readme_path=args.readme_path,
+                    manifest_path=args.manifest_path,
                 )
             upload_folder_to_hf(
                 repo_id=args.repo_id,
                 local_dir=v1_tests_tar_dir,
-                path_in_repo="photos/v1_tests",
+                path_in_repo="photos/ood",
                 private=private,
-                commit_message="Upload v1_tests sharded photo tars",
+                commit_message="Upload OOD split sharded photo tars",
                 large_folder_root=stage_dir,
             )
 
-    if not args.skip_upload and (
-        args.readme_path is not None or args.manifest_path is not None
-    ):
+    if not args.skip_upload and args.tag:
         from huggingface_hub import HfApi
 
         api = HfApi()
-        api.create_repo(
-            repo_id=args.repo_id, repo_type="dataset", private=private, exist_ok=True
+        api.create_tag(
+            repo_id=args.repo_id,
+            repo_type="dataset",
+            tag=args.tag,
+            tag_message=f"Release {args.tag}",
+            exist_ok=True,
         )
-        if args.readme_path is not None:
-            if not args.readme_path.is_file():
-                raise FileNotFoundError(f"Dataset README not found: {args.readme_path}")
-            print(f"[upload_file] {args.readme_path} -> {args.repo_id}:README.md")
-            api.upload_file(
-                path_or_fileobj=str(args.readme_path),
-                path_in_repo="README.md",
-                repo_id=args.repo_id,
-                repo_type="dataset",
-                commit_message="Upload dataset card README",
-            )
-        if args.manifest_path is not None:
-            if not args.manifest_path.is_file():
-                raise FileNotFoundError(f"Manifest not found: {args.manifest_path}")
-            dest = f"manifests/{args.manifest_path.name}"
-            print(f"[upload_file] {args.manifest_path} -> {args.repo_id}:{dest}")
-            api.upload_file(
-                path_or_fileobj=str(args.manifest_path),
-                path_in_repo=dest,
-                repo_id=args.repo_id,
-                repo_type="dataset",
-                commit_message=f"Upload split manifest ({args.manifest_path.name})",
-            )
+        print(f"[HF] Tagged {args.repo_id}@{args.tag}")
 
 
 if __name__ == "__main__":

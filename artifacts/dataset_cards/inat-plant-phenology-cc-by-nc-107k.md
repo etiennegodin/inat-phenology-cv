@@ -67,11 +67,11 @@ All splits are carved deterministically by geography, taxonomy, and observer (`r
 
 | Path | Contents |
 | :--- | :--- |
-| `exports/v1/<snapshot>/` | Split Parquet tables (`train`, `val`, `test`, `test_geo_1`–`4`, `test_species`), `photo_observations.parquet`, and `photo_attribution.parquet` (per-photo `rights_holder`, `creator`, `observation_url`, `photo_url`, `photo_license_url`) |
-| `manifests/` | Frozen deterministic split assignment manifest (`gbif_cv_pheno_v1_splits.parquet`) |
-| `photos/v1/shard_*.tar` | Uncompressed `.tar` shards containing flat `<photo_id>.jpg` (`medium` size) for core splits |
-| `photos/v1_tests/shard_*.tar` | Uncompressed `.tar` shards containing flat `<photo_id>.jpg` (`medium` size) for OOD challenge splits |
-| `exports/smoke_300/` & `photos/smoke_300/` | Optional lightweight 300-observation smoke-test subset for fast pipeline checks |
+| `data/` | Split Parquet tables (`train.parquet`, `val.parquet`, `test.parquet`, `test_geo_1.parquet`–`test_geo_4.parquet`, `test_species.parquet`) with columns `['gbifID', 'photo_id', 'label', 'split']` |
+| `photo_attribution.parquet` | Per-photo CC-BY-NC attribution table keyed on `photo_id` (`rights_holder`, `creator`, `observation_url`, `photo_url`, `photo_license_url`) |
+| `manifests/` | Frozen deterministic split assignment manifest (`gbif_cv_pheno_v1_splits.parquet`) and reconciled `photo_observations.parquet` |
+| `photos/core/shard_*.tar` | Uncompressed `.tar` shards containing flat `<photo_id>.jpg` (`medium` size) for core splits (`train`, `val`, `test`) |
+| `photos/ood/shard_*.tar` | Uncompressed `.tar` shards containing flat `<photo_id>.jpg` (`medium` size) for OOD challenge splits (`test_geo_1`–`4`, `test_species`) |
 
 ---
 
