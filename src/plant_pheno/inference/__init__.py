@@ -4,7 +4,11 @@ from .checkpoint_model import (
     ModelLoadError,
     resolve_checkpoint_and_calibration,
 )
-from .pipeline import InatInferencePipeline, ObservationNotPredictableError
+from .pipeline import (
+    InatDataSynchronizer,
+    InatInferencePipeline,
+    ObservationNotPredictableError,
+)
 from .predictor import PhenologyPredictor
 
 __all__ = [
@@ -15,4 +19,5 @@ __all__ = [
     "ObservationNotPredictableError",
     "PhenologyPredictor",
     "resolve_checkpoint_and_calibration",
+    "InatDataSynchronizer",
 ]
