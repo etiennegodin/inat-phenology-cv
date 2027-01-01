@@ -143,3 +143,20 @@ the central, ordered schema declaration.
 Since GBIF macros reference tables created during
 staging, `macros/main.sql` is an explicit stage step after `staging/02_main`,
 not an early `macros_dir` load.
+
+## Hugging Face Hub packaging & attribution
+
+To export per-photo CC-BY-NC attribution metadata and upload the clean root
+layout (`data/*.parquet`, `photo_attribution.parquet`, `manifests/`,
+`photos/core/`, `photos/ood/`, `README.md`) to
+[`etiennegodin/inat-plant-phenology-cc-by-nc-107k`](https://huggingface.co/datasets/etiennegodin/inat-plant-phenology-cc-by-nc-107k):
+
+```bash
+python scripts/export_photo_attribution.py
+python scripts/package_and_upload_hf.py \
+  --dataset v1_full \
+  --readme-path artifacts/dataset_cards/inat-plant-phenology-cc-by-nc-107k.md \
+  --manifest-path manifests/gbif_cv_pheno_v1_splits.parquet \
+  --tag v1 \
+  --public
+```

@@ -1,4 +1,6 @@
-# Dataset (`gbif_cv_pheno` v1)
+# Dataset (`inat-plant-phenology-cc-by-nc-107k` / local `gbif_cv_pheno` v1)
+
+Published on Hugging Face Hub as [`etiennegodin/inat-plant-phenology-cc-by-nc-107k`](https://huggingface.co/datasets/etiennegodin/inat-plant-phenology-cc-by-nc-107k).
 
 ## Source and scope
 
@@ -99,7 +101,7 @@ Across all 106,634 observations in `dataset.licenses_counts`:
 | `CC_BY_4_0` | 5,026 | 4.7% |
 | `CC0_1_0` | 3,953 | 3.7% |
 
-Because 91.6% of v1 observations carry Non-Commercial (`CC-BY-NC-4.0`) licenses, raw photos and v1 model weights are restricted to non-commercial research/portfolio use and are not redistributed publicly. A commercial-safe `v2` filtering strictly to `CC0`/`CC-BY` (without the Québec species filter) is tracked in Issue `#9`.
+Because 91.6% of v1 observations carry Non-Commercial (`CC-BY-NC-4.0`) licenses, the dataset and v1 model weights are released strictly for **non-commercial research and educational use**, with per-photo creator, source URL, and license attribution exported via `scripts/export_photo_attribution.py` into `photo_attribution.parquet`. A commercial-safe `v2` filtering strictly to `CC0`/`CC-BY` (without the Québec species filter) is tracked in Issue `#9`.
 
 ## Core label combinations
 

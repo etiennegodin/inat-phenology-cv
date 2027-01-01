@@ -11,13 +11,17 @@ Covers the full ML lifecycle in a modular Python system: a DuckDB/SQL curation a
 
 **Try the live demo:** [Plant Phenology Predictor on Hugging Face Spaces](https://huggingface.co/spaces/etiennegodin/inat-plant-phenology) — an AI-assisted web UI and Modal/HF Spaces hosting wrapper around the core inference pipeline so anyone can score an iNaturalist observation with BioCLIP 2 or DINOv3.
 
+**Hugging Face Hub releases:**
+- **Models:** [`etiennegodin/plant-phenology-bioclip2`](https://huggingface.co/etiennegodin/plant-phenology-bioclip2) (flagship, BioCLIP 2 vision tower + CLAM-MB) · [`etiennegodin/plant-phenology-dinov3`](https://huggingface.co/etiennegodin/plant-phenology-dinov3) (compact, DINOv3 ViT-B/16 + Patch Cross-Attention)
+- **Dataset:** [`etiennegodin/inat-plant-phenology-cc-by-nc-107k`](https://huggingface.co/datasets/etiennegodin/inat-plant-phenology-cc-by-nc-107k) (106,634 observations / 173,675 photos + per-photo attribution)
+
 <!-- TODO (Issue #7): add observation-bag example above plot, e.g. docs/figs/attention_example.png -->
 
 ![In-Distribution & OOD Generalization with Paired Bootstrap Deltas](docs/figs/ood_generalization_and_delta.png)
 
 ## Highlights
 
-- **Custom-curated multi-photo benchmark (`gbif_cv_pheno_v1`):** Built from raw GBIF exports into **106,634 variable-length photo bags** (~1.6 photos/obs, **173,675 reconciled photos**) across observer-disjoint core splits, four geographic OOD rings, and 26 held-out plant genera (`test_species`).
+- **Custom-curated multi-photo benchmark ([`inat-plant-phenology-cc-by-nc-107k`](https://huggingface.co/datasets/etiennegodin/inat-plant-phenology-cc-by-nc-107k)):** Built from raw GBIF exports into **106,634 variable-length photo bags** (~1.6 photos/obs, **173,675 reconciled photos**) across observer-disjoint core splits, four geographic OOD rings, and 26 held-out plant genera (`test_species`).
 - **End-to-end ML pipeline & FastAPI serving:** Modular package (`plant_pheno` + [`inat_dataset_tools`](external/inat_dataset_tools/README.md)) covering DuckDB/SQL data staging, variable-bag batch sampling, Hydra/MLflow tracking, `pytest` coverage, and lightweight CLI / FastAPI inference (`pip install -e .` vs. `.[app]` / `.[train]`).
 - **Fast single-GPU ablations via 16-bit token caching:** Crash-resumable sharded `bfloat16`/`float16` memmap cache (`plant_pheno.cache`) stores frozen or intermediate transformer tokens (`cache_to_layer=k`), making 173k-photo multi-seed sweeps practical on a single GPU.
 - **Strong OOD generalization:** **BioCLIP 2** (top 1 block unfrozen + CLAM-MB) reaches **0.828** macro PR-AUC normalized excess (**0.858** raw PR-AUC) on held-out observers, beats **DINOv3** (frozen + patch Cross-Attention, 3.5× smaller) on **5 of 6 test splits**, and outperforms a metadata-only LightGBM baseline by **+0.09 to +0.18** on seen species and **+0.48** on unseen species.
@@ -60,7 +64,7 @@ It started as a frozen ResNet-50 binary classifier on 736 photos to enrich [inat
 
 ---
 
-## Dataset (`gbif_cv_pheno_v1`)
+## Dataset ([`inat-plant-phenology-cc-by-nc-107k`](https://huggingface.co/datasets/etiennegodin/inat-plant-phenology-cc-by-nc-107k))
 
 Built from [iNaturalist Research-grade Observations](https://doi.org/10.15468/ab3s5x) via GBIF ([0000707-261110092616502](https://www.gbif.org/occurrence/download/0000707-261110092616502)) across northeastern North America, filtered to plant species observed in Québec. Core splits (`train`, `val`, `test`) and four concentric geographic OOD rings (`test_geo_1`–`test_geo_4`) are **strictly observer-disjoint (0 shared `recordedBy` with `train`)**, while `test_species` holds out 26 genera from phenology supervision (97 species excluded from all other splits; **87 held-out species** in the 7,300-row subsample, **0 shared `speciesKey` with `train`**). Per-observer caps (50 in core, cutting Kish `DEFF` from 26.88 to 1.85; 400–1,000 in challenge pools, keeping `DEFF` < 3.2) and 7,300-row test sizes bound cluster-adjusted standard error (see [docs/dataset.md](docs/dataset.md)).
 
@@ -188,7 +192,7 @@ python -m plant_pheno.data.gbif_dataset generate \
 
 - Labels are volunteer-contributed iNaturalist annotations via GBIF (`reproductiveCondition`) and carry human-level ambiguity, especially for `Flower_Budding`.
 - Observations are scoped to northeastern North America (filtered to Québec plant species); generalization outside this floristic region is untested.
-- **Data licensing:** 91.6% of v1 observations carry `CC-BY-NC-4.0` licenses (4.7% `CC-BY-4.0`, 3.7% `CC0-1.0`). Raw photos and v1 weights are therefore restricted to non-commercial research/portfolio use and are not redistributed publicly; a commercial-safe `v2` would filter to `CC0`/`CC-BY` only across a broader geographic scope.
+- **Data licensing:** 91.6% of v1 observations carry `CC-BY-NC-4.0` licenses (4.7% `CC-BY-4.0`, 3.7% `CC0-1.0`). The dataset (with per-photo creator/license metadata in `photo_attribution.parquet`) and model weights are therefore released under **non-commercial (`CC-BY-NC-4.0`) terms** for research and educational use; a commercial-safe `v2` filtering strictly to `CC0`/`CC-BY` across a broader geographic scope is tracked in Issue `#9`.
 - **OOD prior & calibration shift:** Post-hoc Platt calibration and per-class thresholds are fit strictly on `val` (reducing in-distribution macro ECE by 6–8×); under strong geographic or taxonomic prior shift (`test_geo_4`, `test_species`), ECE rises to `0.02–0.04` and fixed `val` thresholds do not adapt to shifted class base rates (see [docs/results.md](docs/results.md)).
 
 ## Built With
@@ -204,7 +208,7 @@ PyTorch, `timm`, `open_clip`, Hydra, MLflow, Optuna, LightGBM, Cleanlab, DuckDB,
 
 ## License
 
-Code is released under the [MIT License](LICENSE). Source iNaturalist photos (91.6% `CC-BY-NC-4.0`) and pretrained backbones (BioCLIP 2, DINOv3) carry their own respective licenses; raw photos and v1 weights are not redistributed publicly and are intended for non-commercial research and portfolio demonstration only.
+Code is released under the [MIT License](LICENSE). Source iNaturalist photos (91.6% `CC-BY-NC-4.0`, attributed per photo in `photo_attribution.parquet`) and pretrained backbones (BioCLIP 2, DINOv3) carry their own respective licenses; the published dataset and v1 model weights are restricted to non-commercial research and educational use.
 
 ## Author
 
