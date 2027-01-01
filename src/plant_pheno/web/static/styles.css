@@ -136,6 +136,16 @@ a:hover {
   color: var(--text);
 }
 
+.model-status-link {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.model-status-link:hover {
+  text-decoration: underline;
+}
+
 .model-status-banner.is-error {
   background: var(--danger-soft);
   border-color: var(--danger);

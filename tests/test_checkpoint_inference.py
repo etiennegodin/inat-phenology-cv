@@ -167,11 +167,26 @@ def test_load_settings_parses_hf_and_multi_model_json(tmp_path: Path):
 
     models = list_configured_models(
         (
-            ModelSpec(name="plant_pheno_bioclip2", version=2, description="BioCLIP 2"),
-            ModelSpec(name="plant_pheno_dinov3", version=1, description="DINOv3"),
+            ModelSpec(
+                name="plant_pheno_bioclip2",
+                version=2,
+                description="BioCLIP 2",
+                hf_repo_id="etiennegodin/plant-phenology-bioclip2",
+            ),
+            ModelSpec(
+                name="plant_pheno_dinov3",
+                version=1,
+                description="DINOv3",
+                hf_repo_id="etiennegodin/plant-phenology-dinov3",
+            ),
         )
     )
     assert [m.name for m in models] == ["plant_pheno_bioclip2", "plant_pheno_dinov3"]
+    assert models[0].hf_repo_id == "etiennegodin/plant-phenology-bioclip2"
+    assert (
+        models[0].hf_url
+        == "https://huggingface.co/etiennegodin/plant-phenology-bioclip2"
+    )
 
 
 def test_predict_endpoint_maps_model_load_error_to_404(tmp_path: Path):

@@ -438,8 +438,14 @@ https://www.inaturalist.ca/observations/303786110</textarea
               <h2 id="perf-title">Model Performance</h2>
               <p class="hint">
                 Macro PR-AUC Normalized Excess on
-                <code>gbif_cv_pheno_v1</code> (0.0 = class prevalence, 1.0 =
-                perfect; 3-seed mean ± std for pooled splits).
+                <a
+                  href="https://huggingface.co/datasets/etiennegodin/inat-plant-phenology-cc-by-nc-107k"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  ><code>inat-plant-phenology-cc-by-nc-107k</code></a
+                >
+                (0.0 = class prevalence, 1.0 = perfect; 3-seed mean ± std for
+                pooled splits).
               </p>
             </div>
             <a
@@ -464,7 +470,15 @@ https://www.inaturalist.ca/observations/303786110</textarea
               </thead>
               <tbody>
                 <tr>
-                  <td><strong>BioCLIP 2 (1-block, CLAM-MB)</strong></td>
+                  <td>
+                    <a
+                      href="https://huggingface.co/etiennegodin/plant-phenology-bioclip2"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      ><strong>plant-phenology-bioclip2</strong></a
+                    >
+                    <span class="hint">(BioCLIP 2, 1-block, CLAM-MB)</span>
+                  </td>
                   <td><strong>0.828 ± 0.001</strong></td>
                   <td><strong>0.788 ± 0.001</strong></td>
                   <td><strong>0.705 ± 0.009</strong></td>
@@ -472,7 +486,15 @@ https://www.inaturalist.ca/observations/303786110</textarea
                   <td><strong>0.667</strong></td>
                 </tr>
                 <tr>
-                  <td>DINOv3 (frozen, Cross-Attn)</td>
+                  <td>
+                    <a
+                      href="https://huggingface.co/etiennegodin/plant-phenology-dinov3"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      >plant-phenology-dinov3</a
+                    >
+                    <span class="hint">(DINOv3, frozen, Cross-Attn)</span>
+                  </td>
                   <td>0.795 ± 0.004</td>
                   <td>0.753 ± 0.003</td>
                   <td>0.699 ± 0.005</td>

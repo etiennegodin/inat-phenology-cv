@@ -151,12 +151,37 @@ function getSelectedModel() {
   return { model_name: modelName, model_version: modelVersion };
 }
 
+function getModelDisplayInfo(modelName) {
+  const found = state.models.find((m) => m.name === modelName);
+  const hfRepoId = found?.hf_repo_id || null;
+  const hfUrl =
+    found?.hf_url || (hfRepoId ? `https://huggingface.co/${hfRepoId}` : null);
+  const displayName = hfRepoId
+    ? hfRepoId.split("/").pop()
+    : modelName || "model";
+  return { found, hfRepoId, hfUrl, displayName };
+}
+
 function populateVersionSelect(modelName, preferredVersion = null) {
   versionSelect.replaceChildren();
-  const found = state.models.find((m) => m.name === modelName);
+  const { found, hfUrl, displayName } = getModelDisplayInfo(modelName);
   if (modelDescription) {
-    if (found && found.description) {
-      modelDescription.textContent = found.description;
+    if (found && (found.description || hfUrl)) {
+      modelDescription.replaceChildren();
+      if (found.description) {
+        modelDescription.append(document.createTextNode(found.description));
+      }
+      if (hfUrl) {
+        if (found.description) {
+          modelDescription.append(document.createTextNode(" · "));
+        }
+        const link = document.createElement("a");
+        link.href = hfUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = `${displayName} on Hugging Face ↗`;
+        modelDescription.append(link);
+      }
       modelDescription.classList.remove("hidden");
     } else {
       modelDescription.textContent = "";
@@ -186,13 +211,25 @@ function modelKey(modelName, modelVersion) {
   return `${modelName || ""}:${modelVersion ?? ""}`;
 }
 
-function setModelStatus(kind, text) {
+function setModelStatus(kind, text, linkHref = null, linkLabel = null) {
   if (!modelStatusBanner) return;
   modelStatusBanner.classList.remove("is-loading", "is-ready", "is-error");
   modelStatusBanner.classList.add(`is-${kind}`);
   modelLoadSpinner.classList.toggle("hidden", kind !== "loading");
   modelStatusDot.classList.toggle("hidden", kind === "loading");
-  modelStatusText.textContent = text;
+  modelStatusText.replaceChildren();
+  if (linkHref && linkLabel) {
+    modelStatusText.append(document.createTextNode(text));
+    const link = document.createElement("a");
+    link.className = "model-status-link";
+    link.href = linkHref;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = `${linkLabel} ↗`;
+    modelStatusText.append(link);
+  } else {
+    modelStatusText.textContent = text;
+  }
 }
 
 async function ensureModelLoaded(modelName, modelVersion) {
@@ -200,8 +237,9 @@ async function ensureModelLoaded(modelName, modelVersion) {
   if (state.loadedModelKey === key && !state.modelLoadPromise) {
     return;
   }
+  const { displayName, hfUrl } = getModelDisplayInfo(modelName);
   const label = modelName
-    ? `${modelName}${modelVersion ? ` (v${modelVersion})` : ""}`
+    ? `${displayName}${modelVersion ? ` (v${modelVersion})` : ""}`
     : "model";
   setModelStatus("loading", `Loading ${label}…`);
 
@@ -218,7 +256,7 @@ async function ensureModelLoaded(modelName, modelVersion) {
       if (res.status === 404) {
         // Older backend without /api/models/load: degrade gracefully
         state.loadedModelKey = key;
-        setModelStatus("ready", `Ready: ${label}`);
+        setModelStatus("ready", "Ready: ", hfUrl, label);
         return;
       }
       if (!res.ok) {
@@ -226,9 +264,14 @@ async function ensureModelLoaded(modelName, modelVersion) {
         throw new Error(err.detail || "Failed to load model.");
       }
       const data = await res.json();
-      const resolvedLabel = `${data.model_name}${data.model_version ? ` (v${data.model_version})` : ""}`;
+      const resolvedInfo = getModelDisplayInfo(data.model_name);
+      const resolvedLabel = `${resolvedInfo.displayName}${data.model_version ? ` (v${data.model_version})` : ""}`;
       state.loadedModelKey = modelKey(data.model_name, data.model_version);
-      setModelStatus("ready", `Ready: ${resolvedLabel}`);
+      if (resolvedInfo.hfUrl) {
+        setModelStatus("ready", "Ready: ", resolvedInfo.hfUrl, resolvedLabel);
+      } else {
+        setModelStatus("ready", `Ready: ${resolvedLabel}`);
+      }
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Could not load model.";
       setModelStatus("error", msg);
@@ -273,7 +316,9 @@ async function loadModels() {
     for (const model of state.models) {
       const opt = document.createElement("option");
       opt.value = model.name;
-      opt.textContent = model.name;
+      opt.textContent = model.hf_repo_id
+        ? model.hf_repo_id.split("/").pop()
+        : model.name;
       if (model.name === state.activeModelName) {
         opt.selected = true;
       }
