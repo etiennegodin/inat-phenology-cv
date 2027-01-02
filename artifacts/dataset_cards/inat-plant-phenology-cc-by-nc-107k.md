@@ -89,7 +89,9 @@ Full pipeline documentation and SQL queries are available in [docs/dataset.md](h
 
 ## Licensing & Attribution
 
-Individual observations and photographs retain their original iNaturalist / GBIF contributor licenses. Across all 106,634 observations:
+Individual observations and photographs retain their original iNaturalist / GBIF contributor licenses.
+
+**Observation-level licenses (`106,634` GBIF occurrence records):**
 
 | License | Observations | Share |
 | :--- | ---: | ---: |
@@ -97,7 +99,19 @@ Individual observations and photographs retain their original iNaturalist / GBIF
 | `CC-BY-4.0` | 5,026 | 4.7% |
 | `CC0-1.0` | 3,953 | 3.7% |
 
-Because 91.6% of observations are licensed under **`CC-BY-NC-4.0`**, this dataset release is restricted to **non-commercial research and educational use only**.
+**Per-photo licenses (`173,675` reconciled images in `photo_attribution.parquet`):**
+
+| License | Photos | Share |
+| :--- | ---: | ---: |
+| `CC BY-NC 4.0` | 156,131 | 89.90% |
+| `CC BY 4.0` | 8,992 | 5.18% |
+| `CC0 1.0` | 5,902 | 3.40% |
+| `CC BY-NC-ND 4.0` | 1,685 | 0.97% |
+| `CC BY-NC-SA 4.0` | 441 | 0.25% |
+| `CC BY-SA 4.0` | 349 | 0.20% |
+| `CC BY-ND 4.0` | 175 | 0.10% |
+
+Because `91.1%` of photos (`91.6%` of observations) carry Non-Commercial (`-NC`) terms and `1.1%` carry No-Derivatives (`-ND`) terms, this dataset release is restricted to **non-commercial research and educational use only**. Consult `photo_attribution.parquet` (`rights_holder`, `creator`, `observation_url`, `photo_url`, `photo_license_url`) for the exact license and attribution governing each individual photograph.
 
 ### Citation
 
