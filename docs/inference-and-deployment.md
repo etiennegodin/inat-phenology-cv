@@ -56,7 +56,7 @@ Predictions and attention weights use composite primary keys, `(observation_id, 
 
 Models trained with `pos_weight` produce skewed raw probabilities on rarer classes (`Fruiting`, `Flower_Budding`). Post-hoc per-class Platt scaling and plateau-centered F1 thresholds are fit strictly on `val` via `scripts/fit_calibration.py` (`plant_pheno.calibration`) and persisted as versioned JSON files under `artifacts/calibration/<run_id>.calibration.json`.
 
-At inference time, `plant_pheno.inference.calibration.CalibrationParams` applies `sigmoid(scale * logit + bias)` and thresholds calibrated probabilities in `CLASS_ORDER`. `resolve_checkpoint_and_calibration()` auto-discovers `<checkpoint_stem>.calibration.json` next to a local `.pth` checkpoint (falling back to `calibration.json` in single-model directories or HF model repos).
+At inference time, `plant_pheno.inference.calibration.CalibrationParams` wraps `ml_eval_tools.calibration.params.CalibrationParams` (staying strictly NumPy-only in Modal and `.github/workflows/deploy.yml`, which install base `external/ml_eval_tools` without `[fit]` or `[metrics]`) to apply `sigmoid(scale * logit + bias)` and threshold calibrated probabilities in `CLASS_ORDER`. On the training/evaluation side, `plant_pheno.calibration` delegates fitting, calibration diagnostics, and plateau-centered F1 threshold selection to `ml_eval_tools`. `resolve_checkpoint_and_calibration()` auto-discovers `<checkpoint_stem>.calibration.json` next to a local `.pth` checkpoint (falling back to `calibration.json` in single-model directories or HF model repos).
 
 ## Hugging Face Hub model repos & serving
 

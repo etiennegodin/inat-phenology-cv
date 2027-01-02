@@ -91,6 +91,12 @@ The manifest distinguishes assigned observations from observations represented
 in the photo-level core exports, so records without an eligible photo remain
 visible in the counts rather than being silently counted as exported.
 
+Generic split-manifest validation, atomic snapshot export, bidirectional
+`EXCEPT ALL` parity checks, and SHA-256 verification are delegated to
+`inat_dataset_tools.sql_pipeline.manifest`, while GBIF-specific queries, nested
+`StratifiedGroupKFold` splitting, observer-disjointness checks, and on-disk
+photo reconciliation remain in `plant_pheno.data.gbif_dataset`.
+
 ## Reuse the shared photo cache
 
 Synchronize the version's unique core photo IDs into the existing queue and

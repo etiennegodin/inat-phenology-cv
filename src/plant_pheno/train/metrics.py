@@ -11,17 +11,14 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 import torch
-from sklearn.metrics import (
-    auc,
-    average_precision_score,
-    confusion_matrix,
-    f1_score,
-    hamming_loss,
-    precision_recall_curve,
-    precision_score,
-    recall_score,
-    roc_curve,
+from ml_eval_tools.metrics import compute_multilabel_classification_metrics
+from ml_eval_tools.plots import (
+    plot_confusion_matrices,
+    plot_pr_curves,
+    plot_roc_curves,
+    plot_threshold_f1,
 )
+from ml_eval_tools.thresholds import find_optimal_f1_threshold
 
 from ..config import CLASS_ORDER, LABEL_MAPPING
 from ..utils import format_dict
@@ -174,57 +171,7 @@ def find_optimal_threshold(
     labels: np.ndarray, preds_raw: np.ndarray
 ) -> tuple[float, float, float, float, np.ndarray, np.ndarray]:
     """Find threshold that maximizes F1 score for a single binary label."""
-    thresholds = np.linspace(0.05, 0.95, 91)
-    f1s = []
-    precs = []
-    recalls = []
-
-    for t in thresholds:
-        bin_preds = (preds_raw >= t).astype(int)
-        p = precision_score(labels, bin_preds, zero_division=0)
-        r = recall_score(labels, bin_preds, zero_division=0)
-        f1 = f1_score(labels, bin_preds, zero_division=0)
-        f1s.append(f1)
-        precs.append(p)
-        recalls.append(r)
-
-    f1s = np.array(f1s)
-    best_idx = np.argmax(f1s)
-    best_thresh = float(thresholds[best_idx])
-    max_f1 = float(f1s[best_idx])
-    prec_at_best = float(precs[best_idx])
-    recall_at_best = float(recalls[best_idx])
-
-    return best_thresh, max_f1, prec_at_best, recall_at_best, thresholds, f1s
-
-
-def _resolve_fixed_thresholds(
-    fixed_thresholds: Mapping[str, float] | Sequence[float] | None,
-    num_classes: int,
-) -> dict[str, float] | None:
-    """Normalize optional fixed thresholds into a ``{class_name: float}`` map."""
-    if fixed_thresholds is None:
-        return None
-    if isinstance(fixed_thresholds, dict) or hasattr(fixed_thresholds, "keys"):
-        resolved: dict[str, float] = {}
-        for i in range(num_classes):
-            label_name = LABEL_MAPPING.get(i, f"label_{i}")
-            if label_name not in fixed_thresholds:
-                raise ValueError(
-                    f"fixed_thresholds mapping is missing class '{label_name}'."
-                )
-            resolved[label_name] = float(fixed_thresholds[label_name])  # type: ignore[index]
-        return resolved
-
-    seq = list(fixed_thresholds)  # type: ignore[arg-type]
-    if len(seq) != num_classes:
-        raise ValueError(
-            f"fixed_thresholds sequence length ({len(seq)}) must match "
-            f"num_classes ({num_classes})."
-        )
-    return {
-        LABEL_MAPPING.get(i, f"label_{i}"): float(seq[i]) for i in range(num_classes)
-    }
+    return find_optimal_f1_threshold(labels, preds_raw)
 
 
 def compute_metrics(
@@ -251,126 +198,44 @@ def compute_metrics(
             When provided, reports ``f1_macro_fixed``, ``fixed_f1``, ``fixed_prec``,
             and ``fixed_recall`` without optimizing thresholds on this split.
     """
-    num_classes = all_labels.shape[1]
-    resolved_fixed = _resolve_fixed_thresholds(fixed_thresholds, num_classes)
-    all_preds_bin_05 = (all_preds_raw >= 0.5).astype(int)
-
-    roc_auc: dict[str, float] = {}
-    pr_auc: dict[str, float] = {}
-    pr_norm_excess: dict[str, float] = {}
-    best_thresh: dict[str, float] = {}
-    best_f1: dict[str, float] = {}
-    best_prec: dict[str, float] = {}
-    best_recall: dict[str, float] = {}
-    f1_05: dict[str, float] = {}
-    precision_05: dict[str, float] = {}
-    recall_05: dict[str, float] = {}
-    support_pos: dict[str, int] = {}
-    support_neg: dict[str, int] = {}
-    fixed_f1: dict[str, float] | None = {} if resolved_fixed is not None else None
-    fixed_prec: dict[str, float] | None = {} if resolved_fixed is not None else None
-    fixed_recall: dict[str, float] | None = {} if resolved_fixed is not None else None
-
-    roc_aucs: list[float] = []
-    pr_aucs: list[float] = []
-    pr_norm_excesses: list[float] = []
-    f1s_05: list[float] = []
-    best_f1s: list[float] = []
-    fixed_f1s: list[float] = []
-
-    for i in range(num_classes):
-        label_name = LABEL_MAPPING.get(i, f"label_{i}")
-
-        y_true = all_labels[:, i]
-        y_score = all_preds_raw[:, i]
-        y_pred_05 = all_preds_bin_05[:, i]
-
-        if len(np.unique(y_true)) > 1:
-            fpr, tpr, _ = roc_curve(y_true, y_score)
-            roc_auc_val = auc(fpr, tpr)
-            pr_auc_val = average_precision_score(y_true, y_score)
-        else:
-            roc_auc_val = 0.5
-            pr_auc_val = float(np.mean(y_true))
-
-        pr_norm_excess_val = (pr_auc_val - pos_ratios[i]) / (1 - pos_ratios[i])
-
-        roc_aucs.append(roc_auc_val)
-        pr_aucs.append(pr_auc_val)
-        pr_norm_excesses.append(pr_norm_excess_val)
-
-        p_05 = precision_score(y_true, y_pred_05, zero_division=0)
-        r_05 = recall_score(y_true, y_pred_05, zero_division=0)
-        f1_05_val = f1_score(y_true, y_pred_05, zero_division=0)
-        f1s_05.append(f1_05_val)
-
-        best_t, best_f1_val, best_p, best_r, _, _ = find_optimal_threshold(
-            y_true, y_score
-        )
-        best_f1s.append(best_f1_val)
-
-        roc_auc[label_name] = float(roc_auc_val)
-        pr_auc[label_name] = float(pr_auc_val)
-        pr_norm_excess[label_name] = float(pr_norm_excess_val)
-        best_thresh[label_name] = float(best_t)
-        best_f1[label_name] = float(best_f1_val)
-        best_prec[label_name] = float(best_p)
-        best_recall[label_name] = float(best_r)
-        f1_05[label_name] = float(f1_05_val)
-        precision_05[label_name] = float(p_05)
-        recall_05[label_name] = float(r_05)
-        support_pos[label_name] = int(np.sum(y_true))
-        support_neg[label_name] = int(len(y_true) - np.sum(y_true))
-
-        if (
-            resolved_fixed is not None
-            and fixed_f1 is not None
-            and fixed_prec is not None
-            and fixed_recall is not None
-        ):
-            y_pred_fixed = (y_score >= resolved_fixed[label_name]).astype(int)
-            f_p = float(precision_score(y_true, y_pred_fixed, zero_division=0))
-            f_r = float(recall_score(y_true, y_pred_fixed, zero_division=0))
-            f_f1 = float(f1_score(y_true, y_pred_fixed, zero_division=0))
-            fixed_prec[label_name] = f_p
-            fixed_recall[label_name] = f_r
-            fixed_f1[label_name] = f_f1
-            fixed_f1s.append(f_f1)
-
+    class_names = [
+        LABEL_MAPPING.get(i, f"label_{i}") for i in range(all_labels.shape[1])
+    ]
+    raw = compute_multilabel_classification_metrics(
+        all_labels,
+        all_preds_raw,
+        class_names=class_names,
+        pos_ratios=pos_ratios,
+        fixed_thresholds=fixed_thresholds,
+    )
     return EpochMetrics(
-        roc_auc_macro=float(np.mean(roc_aucs)),
-        pr_auc_macro=float(np.mean(pr_aucs)),
-        pr_norm_excess_macro=float(np.mean(pr_norm_excesses)),
-        f1_macro_best=float(np.mean(best_f1s)),
-        f1_macro_05=float(np.mean(f1s_05)),
-        f1_micro_05=float(
-            f1_score(all_labels, all_preds_bin_05, average="micro", zero_division=0)
-        ),
-        f1_weighted_05=float(
-            f1_score(all_labels, all_preds_bin_05, average="weighted", zero_division=0)
-        ),
-        exact_match_ratio=float(
-            np.mean(np.all(all_preds_bin_05 == all_labels, axis=1))
-        ),
-        hamming_loss=float(hamming_loss(all_labels, all_preds_bin_05)),
+        roc_auc_macro=raw["roc_auc_macro"],
+        pr_auc_macro=raw["pr_auc_macro"],
+        pr_norm_excess_macro=raw["pr_norm_excess_macro"],
+        f1_macro_best=raw["f1_macro_best"],
+        f1_macro_05=raw["f1_macro_05"],
+        f1_micro_05=raw["f1_micro_05"],
+        f1_weighted_05=raw["f1_weighted_05"],
+        exact_match_ratio=raw["exact_match_ratio"],
+        hamming_loss=raw["hamming_loss"],
         val_loss=val_loss,
-        roc_auc=roc_auc,
-        pr_auc=pr_auc,
-        pr_norm_excess=pr_norm_excess,
-        best_thresh=best_thresh,
-        best_f1=best_f1,
-        best_prec=best_prec,
-        best_recall=best_recall,
-        f1_05=f1_05,
-        precision_05=precision_05,
-        recall_05=recall_05,
-        support_pos=support_pos,
-        support_neg=support_neg,
-        f1_macro_fixed=float(np.mean(fixed_f1s)) if fixed_f1s else None,
-        fixed_thresh=resolved_fixed,
-        fixed_f1=fixed_f1,
-        fixed_prec=fixed_prec,
-        fixed_recall=fixed_recall,
+        roc_auc=raw["roc_auc"],
+        pr_auc=raw["pr_auc"],
+        pr_norm_excess=raw["pr_norm_excess"],
+        best_thresh=raw["best_thresh"],
+        best_f1=raw["best_f1"],
+        best_prec=raw["best_prec"],
+        best_recall=raw["best_recall"],
+        f1_05=raw["f1_05"],
+        precision_05=raw["precision_05"],
+        recall_05=raw["recall_05"],
+        support_pos=raw["support_pos"],
+        support_neg=raw["support_neg"],
+        f1_macro_fixed=raw["f1_macro_fixed"],
+        fixed_thresh=raw["fixed_thresh"],
+        fixed_f1=raw["fixed_f1"],
+        fixed_prec=raw["fixed_prec"],
+        fixed_recall=raw["fixed_recall"],
         prefix=prefix,
     )
 
@@ -428,117 +293,25 @@ def generate_metric_plots(
     Returns:
         Dict mapping plot name to matplotlib Figure.
     """
-    num_classes = all_labels.shape[1]
-    figures = {}
-
-    plt.style.use(
-        "seaborn-v0_8-whitegrid"
-        if "seaborn-v0_8-whitegrid" in plt.style.available
-        else "default"
-    )
-
-    # 1. Multi-label ROC Curves
-    fig_roc, ax_roc = plt.subplots(figsize=(8, 6))
-    for i in range(num_classes):
-        label_name = LABEL_MAPPING.get(i, f"label_{i}")
-        y_true = all_labels[:, i]
-        y_score = all_preds_raw[:, i]
-        if len(np.unique(y_true)) > 1:
-            fpr, tpr, _ = roc_curve(y_true, y_score)
-            roc_auc_val = auc(fpr, tpr)
-            ax_roc.plot(fpr, tpr, label=f"{label_name} (AUC = {roc_auc_val:.3f})", lw=2)
-    ax_roc.plot([0, 1], [0, 1], "k--", alpha=0.6, label="Random Guess")
-    ax_roc.set_xlabel("False Positive Rate")
-    ax_roc.set_ylabel("True Positive Rate")
-    ax_roc.set_title("Multi-Label ROC Curves", fontsize=14, fontweight="bold")
-    ax_roc.legend(loc="lower right")
-    fig_roc.tight_layout()
-    figures["roc_curves"] = fig_roc
-
-    # 2. Multi-label Precision-Recall Curves
-    fig_pr, ax_pr = plt.subplots(figsize=(8, 6))
-    for i in range(num_classes):
-        label_name = LABEL_MAPPING.get(i, f"label_{i}")
-        y_true = all_labels[:, i]
-        y_score = all_preds_raw[:, i]
-        if len(np.unique(y_true)) > 1:
-            p, r, _ = precision_recall_curve(y_true, y_score)
-            ap_val = average_precision_score(y_true, y_score)
-            ax_pr.plot(r, p, label=f"{label_name} (AP = {ap_val:.3f})", lw=2)
-    ax_pr.set_xlabel("Recall")
-    ax_pr.set_ylabel("Precision")
-    ax_pr.set_title(
-        "Multi-Label Precision-Recall Curves", fontsize=14, fontweight="bold"
-    )
-    ax_pr.legend(loc="lower left")
-    fig_pr.tight_layout()
-    figures["pr_curves"] = fig_pr
-
-    # 3. Threshold vs F1-Score Plot
-    # Recompute per-class threshold curves (fast numpy ops, cheap vs. inference)
-    fig_tf1, ax_tf1 = plt.subplots(figsize=(8, 6))
-    for i in range(num_classes):
-        label_name = LABEL_MAPPING.get(i, f"label_{i}")
-        y_true = all_labels[:, i]
-        y_score = all_preds_raw[:, i]
-        _, _, _, _, threshs, f1s = find_optimal_threshold(y_true, y_score)
-        ax_tf1.plot(threshs, f1s, label=f"{label_name}", lw=2)
-        bt = best_thresholds.get(label_name)
-        if bt is not None:
-            ax_tf1.axvline(
-                x=bt,
-                linestyle="--",
-                alpha=0.5,
-                label=f"Opt {label_name} ({bt:.2f})",
-            )
-    ax_tf1.set_xlabel("Decision Threshold")
-    ax_tf1.set_ylabel("F1 Score")
-    ax_tf1.set_title("Per-Class Threshold vs F1-Score", fontsize=14, fontweight="bold")
-    ax_tf1.legend(loc="lower center", bbox_to_anchor=(0.5, -0.25), ncol=3)
-    fig_tf1.tight_layout()
-    figures["threshold_f1"] = fig_tf1
-
-    # 4. Confusion Matrices Grid
-    all_preds_bin_05 = (all_preds_raw >= 0.5).astype(int)
-    cols = min(num_classes, 3)
-    rows = (num_classes + cols - 1) // cols
-    fig_cm, axes_cm = plt.subplots(rows, cols, figsize=(4 * cols, 3.5 * rows))
-    axes_flat = np.atleast_1d(axes_cm).flatten()
-
-    for i in range(num_classes):
-        label_name = LABEL_MAPPING.get(i, f"label_{i}")
-        cm = confusion_matrix(all_labels[:, i], all_preds_bin_05[:, i])
-        ax = axes_flat[i]
-        ax.imshow(cm, interpolation="nearest", cmap=plt.cm.Blues)
-        ax.set_title(f"CM: {label_name}", fontsize=11, fontweight="bold")
-        tick_marks = np.arange(2)
-        ax.set_xticks(tick_marks)
-        ax.set_yticks(tick_marks)
-        ax.set_xticklabels(["Absent", "Present"])
-        ax.set_yticklabels(["Absent", "Present"])
-        ax.set_ylabel("True")
-        ax.set_xlabel("Predicted")
-
-        thresh = cm.max() / 2.0 if cm.max() > 0 else 1
-        for r in range(cm.shape[0]):
-            for c in range(cm.shape[1]):
-                ax.text(
-                    c,
-                    r,
-                    format(cm[r, c], "d"),
-                    ha="center",
-                    va="center",
-                    color="white" if cm[r, c] > thresh else "black",
-                    fontweight="bold",
-                )
-
-    for j in range(num_classes, len(axes_flat)):
-        axes_flat[j].axis("off")
-
-    fig_cm.tight_layout()
-    figures["confusion_matrices"] = fig_cm
-
-    return figures
+    class_names = [
+        LABEL_MAPPING.get(i, f"label_{i}") for i in range(all_labels.shape[1])
+    ]
+    return {
+        "roc_curves": plot_roc_curves(all_labels, all_preds_raw, class_names),
+        "pr_curves": plot_pr_curves(all_labels, all_preds_raw, class_names),
+        "threshold_f1": plot_threshold_f1(
+            all_labels,
+            all_preds_raw,
+            class_names,
+            best_thresholds=best_thresholds,
+        ),
+        "confusion_matrices": plot_confusion_matrices(
+            all_labels,
+            all_preds_raw,
+            class_names,
+            threshold=0.5,
+        ),
+    }
 
 
 def log_epoch_metrics(

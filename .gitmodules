@@ -4,3 +4,6 @@
 [submodule "external/inat_dataset_tools"]
 	path = external/inat_dataset_tools
 	url = https://github.com/etiennegodin/inat_dataset_tools
+[submodule "external/ml_eval_tools"]
+	path = external/ml_eval_tools
+	url = https://github.com/etiennegodin/ml_eval_tools

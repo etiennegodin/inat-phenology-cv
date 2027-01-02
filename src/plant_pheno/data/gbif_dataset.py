@@ -1,36 +1,33 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
 import shutil
 import tempfile
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import duckdb
 import numpy as np
+from inat_dataset_tools.sql_pipeline.manifest import (
+    SnapshotExportSpec,
+    export_locked_snapshot,
+    require_tables,
+    sha256_file,
+    verify_snapshot,
+    verify_split_manifest,
+    write_split_manifest,
+)
 from sklearn.model_selection import StratifiedGroupKFold
 
 from ..config import ALL_SPLITS, CHALLENGE_SPLITS, CORE_SPLITS
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as file:
-        for chunk in iter(lambda: file.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def _metadata_path(manifest_path: Path) -> Path:
-    return manifest_path.with_suffix(".json")
 
 
 def _provenance_path(path: Path) -> str:
@@ -41,84 +38,13 @@ def _provenance_path(path: Path) -> str:
         return resolved.name
 
 
-def _require_tables(
-    con: duckdb.DuckDBPyConnection, tables: list[tuple[str, str]]
-) -> None:
-    missing = []
-    for schema, table in tables:
-        exists = con.execute(
-            """
-            SELECT count(*)
-            FROM information_schema.tables
-            WHERE table_schema = ? AND table_name = ?
-            """,
-            [schema, table],
-        ).fetchone()[0]
-        if not exists:
-            missing.append(f"{schema}.{table}")
-    if missing:
-        raise ValueError(f"Required DuckDB tables are missing: {', '.join(missing)}")
-
-
-def _create_assignments_table(
-    con: duckdb.DuckDBPyConnection, assignments: list[tuple[int, str]]
-) -> None:
-    con.execute(
-        "CREATE OR REPLACE TEMP TABLE split_assignments (gbifID BIGINT, split VARCHAR)"
-    )
-    if assignments:
-        con.executemany("INSERT INTO split_assignments VALUES (?, ?)", assignments)
-
-
-def _validate_assignments(
-    con: duckdb.DuckDBPyConnection, assignments: list[tuple[int, str]]
+def _validate_gbif_candidates_and_observers(
+    con: duckdb.DuckDBPyConnection, temp_table: str
 ) -> dict[str, Any]:
-    if not assignments:
-        raise ValueError("The split manifest has no assignments.")
-
-    _create_assignments_table(con, assignments)
-    null_row = con.execute(
-        """
-        SELECT count(*)
-        FROM split_assignments
-        WHERE gbifID IS NULL OR split IS NULL
-        """
-    ).fetchone()[0]
-    if null_row:
-        raise ValueError(f"The split manifest contains {null_row} null assignments.")
-
-    duplicate = con.execute(
-        """
-        SELECT gbifID, count(*) AS memberships
-        FROM split_assignments
-        GROUP BY gbifID
-        HAVING count(*) > 1
-        LIMIT 1
-        """
-    ).fetchone()
-    if duplicate:
-        raise ValueError(
-            f"Observation {duplicate[0]} has {duplicate[1]} split memberships."
-        )
-
-    actual_splits = {
-        row[0]
-        for row in con.execute(
-            "SELECT DISTINCT split FROM split_assignments"
-        ).fetchall()
-    }
-    if actual_splits != set(ALL_SPLITS):
-        missing = sorted(set(ALL_SPLITS) - actual_splits)
-        unexpected = sorted(actual_splits - set(ALL_SPLITS))
-        raise ValueError(
-            f"Split labels do not match the dataset contract; "
-            f"missing={missing}, unexpected={unexpected}."
-        )
-
     missing_candidate = con.execute(
-        """
+        f"""
         SELECT a.gbifID
-        FROM split_assignments AS a
+        FROM {temp_table} AS a
         LEFT JOIN staging.candidates AS c USING (gbifID)
         WHERE c.gbifID IS NULL
         LIMIT 1
@@ -131,11 +57,11 @@ def _validate_assignments(
         )
 
     core_observer_overlaps = con.execute(
-        """
+        f"""
         SELECT count(*)
         FROM (
             SELECT c.recordedBy
-            FROM split_assignments AS a
+            FROM {temp_table} AS a
             JOIN staging.candidates AS c USING (gbifID)
             WHERE a.split IN ('train', 'val', 'test')
               AND c.recordedBy IS NOT NULL
@@ -150,11 +76,11 @@ def _validate_assignments(
         )
 
     all_observer_overlaps = con.execute(
-        """
+        f"""
         SELECT count(*)
         FROM (
             SELECT c.recordedBy
-            FROM split_assignments AS a
+            FROM {temp_table} AS a
             JOIN staging.candidates AS c USING (gbifID)
             WHERE c.recordedBy IS NOT NULL
             GROUP BY c.recordedBy
@@ -162,72 +88,57 @@ def _validate_assignments(
         )
         """
     ).fetchone()[0]
-    counts = dict(
-        con.execute(
-            """
-            SELECT split, count(*) AS observation_count
-            FROM split_assignments
-            GROUP BY split
-            ORDER BY split
-            """
-        ).fetchall()
-    )
     return {
-        "assignment_count": len(assignments),
-        "split_counts": counts,
         "core_observer_overlap_groups": core_observer_overlaps,
         "all_split_observer_overlap_groups": all_observer_overlaps,
     }
 
 
-def _write_manifest(
-    con: duckdb.DuckDBPyConnection,
-    assignments: list[tuple[int, str]],
-    manifest_path: Path,
-    provenance: dict[str, Any],
-    overwrite: bool,
-) -> dict[str, Any]:
-    manifest_path = manifest_path.resolve()
-    metadata_path = _metadata_path(manifest_path)
-    if not overwrite and (manifest_path.exists() or metadata_path.exists()):
-        raise FileExistsError(
-            f"Refusing to overwrite an existing manifest: {manifest_path}"
-        )
-
-    validation = _validate_assignments(con, assignments)
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = manifest_path.with_name(f".{manifest_path.name}.{uuid.uuid4().hex}.tmp")
-    temp_metadata_path = metadata_path.with_name(
-        f".{metadata_path.name}.{uuid.uuid4().hex}.tmp"
-    )
-    try:
-        con.execute(
+def _make_split_extra_metrics(
+    split: str,
+) -> Callable[[duckdb.DuckDBPyConnection, Path], dict[str, Any]]:
+    def _extra_metrics(
+        con: duckdb.DuckDBPyConnection, parquet_path: Path
+    ) -> dict[str, Any]:
+        observation_count = con.execute(
             """
-            COPY (
-                SELECT gbifID, split
-                FROM split_assignments
-                ORDER BY gbifID
-            ) TO ? (FORMAT PARQUET, COMPRESSION ZSTD)
+            SELECT count(DISTINCT gbifID)
+            FROM read_parquet(?)
             """,
-            [str(temp_path)],
-        )
-        manifest_sha256 = _sha256(temp_path)
-        metadata = {
-            **provenance,
-            **validation,
-            "manifest_path": _provenance_path(manifest_path),
-            "manifest_sha256": manifest_sha256,
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            [str(parquet_path)],
+        ).fetchone()[0]
+        partition_observation_count = con.execute(
+            "SELECT count(*) FROM dataset.all_splits WHERE split = ?",
+            [split],
+        ).fetchone()[0]
+        photo_count = con.execute(
+            """
+            SELECT count(DISTINCT photo_id)
+            FROM read_parquet(?)
+            """,
+            [str(parquet_path)],
+        ).fetchone()[0]
+        return {
+            "partition_observation_count": partition_observation_count,
+            "exported_observation_count": observation_count,
+            "observations_without_photos": (
+                partition_observation_count - observation_count
+            ),
+            "photo_count": photo_count,
+            "grain": "photo_observation",
         }
-        temp_metadata_path.write_text(
-            json.dumps(metadata, indent=2, sort_keys=True) + "\n"
-        )
-        os.replace(temp_path, manifest_path)
-        os.replace(temp_metadata_path, metadata_path)
-        return metadata
-    finally:
-        temp_path.unlink(missing_ok=True)
-        temp_metadata_path.unlink(missing_ok=True)
+
+    return _extra_metrics
+
+
+def _photo_observations_extra_metrics(
+    con: duckdb.DuckDBPyConnection, parquet_path: Path
+) -> dict[str, Any]:
+    photo_count = con.execute(
+        "SELECT count(DISTINCT photo_id) FROM read_parquet(?)",
+        [str(parquet_path)],
+    ).fetchone()[0]
+    return {"unique_photo_count": photo_count}
 
 
 def freeze_split_manifest(
@@ -240,7 +151,7 @@ def freeze_split_manifest(
     database_path = Path(database_path).resolve()
     manifest_path = Path(manifest_path)
     with duckdb.connect(str(database_path), read_only=True) as con:
-        _require_tables(
+        require_tables(
             con,
             [("staging", "candidates"), ("train", "main")]
             + [("tests", f"geo{n}") for n in range(1, 5)]
@@ -263,11 +174,15 @@ def freeze_split_manifest(
                 ).fetchall()
             )
 
-        return _write_manifest(
+        return write_split_manifest(
             con,
             assignments,
             manifest_path,
-            {
+            id_column="gbifID",
+            split_column="split",
+            id_sql_type="BIGINT",
+            expected_splits=ALL_SPLITS,
+            provenance={
                 "dataset_version": manifest_path.stem,
                 "method": "frozen_existing_memberships",
                 "source_database": _provenance_path(database_path),
@@ -292,7 +207,9 @@ def freeze_split_manifest(
                     "source_notebook": "notebooks/dataset_V2/train_stratifying.ipynb",
                 },
             },
-            overwrite,
+            overwrite=overwrite,
+            extra_validator=_validate_gbif_candidates_and_observers,
+            project_root=PROJECT_ROOT,
         )
 
 
@@ -306,7 +223,7 @@ def generate_split_manifest(
     database_path = Path(database_path).resolve()
     manifest_path = Path(manifest_path)
     with duckdb.connect(str(database_path), read_only=True) as con:
-        _require_tables(
+        require_tables(
             con,
             [("staging", "candidates"), ("train", "candidates_capped")]
             + [("tests", f"geo{n}") for n in range(1, 5)]
@@ -364,11 +281,15 @@ def generate_split_manifest(
                 ).fetchall()
             )
 
-        return _write_manifest(
+        return write_split_manifest(
             con,
             assignments,
             manifest_path,
-            {
+            id_column="gbifID",
+            split_column="split",
+            id_sql_type="BIGINT",
+            expected_splits=ALL_SPLITS,
+            provenance={
                 "dataset_version": manifest_path.stem,
                 "method": "nested_stratified_group_k_fold",
                 "source_database": _provenance_path(database_path),
@@ -394,36 +315,10 @@ def generate_split_manifest(
                     "candidate_table": "train.candidates_capped",
                 },
             },
-            overwrite,
+            overwrite=overwrite,
+            extra_validator=_validate_gbif_candidates_and_observers,
+            project_root=PROJECT_ROOT,
         )
-
-
-def _assert_query_matches_parquet(
-    con: duckdb.DuckDBPyConnection, query: str, parquet_path: Path
-) -> int:
-    rows = con.execute(
-        f"""
-        WITH expected AS ({query}),
-        actual AS (SELECT * FROM read_parquet(?))
-        SELECT
-            (SELECT count(*) FROM (
-                SELECT * FROM expected EXCEPT ALL SELECT * FROM actual
-            ))
-            +
-            (SELECT count(*) FROM (
-                SELECT * FROM actual EXCEPT ALL SELECT * FROM expected
-            ))
-        """,
-        [str(parquet_path)],
-    ).fetchone()[0]
-    if rows:
-        raise ValueError(
-            f"Parquet output {parquet_path} differs from its DuckDB query by "
-            f"{rows} rows."
-        )
-    return con.execute(
-        "SELECT count(*) FROM read_parquet(?)", [str(parquet_path)]
-    ).fetchone()[0]
 
 
 def export_split_parquets(
@@ -440,108 +335,63 @@ def export_split_parquets(
     database_path = Path(database_path).resolve()
     split_manifest_path = Path(split_manifest_path).resolve()
     output_dir = Path(output_dir).resolve()
-    if not split_manifest_path.is_file():
-        raise FileNotFoundError(f"Split manifest not found: {split_manifest_path}")
-    metadata_path = _metadata_path(split_manifest_path)
-    if not metadata_path.is_file():
-        raise FileNotFoundError(
-            f"Split manifest provenance sidecar not found: {metadata_path}"
+    source_metadata = verify_split_manifest(split_manifest_path)
+
+    with duckdb.connect(str(database_path), read_only=True) as con:
+        require_tables(
+            con,
+            [
+                ("dataset", "split_manifest"),
+                ("dataset", "all_splits"),
+                ("dataset", "photo_observations"),
+            ],
         )
-    source_metadata = json.loads(metadata_path.read_text())
-    split_manifest_sha256 = _sha256(split_manifest_path)
-    if split_manifest_sha256 != source_metadata.get("manifest_sha256"):
-        raise ValueError("Split manifest checksum does not match its provenance file.")
 
-    version_dir = output_dir / version
-    version_dir.mkdir(parents=True, exist_ok=True)
-    snapshot_id = (
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        + "-"
-        + uuid.uuid4().hex[:8]
-    )
-    snapshot_dir = version_dir / snapshot_id
-    temp_dir = Path(tempfile.mkdtemp(prefix=f".{snapshot_id}.", dir=version_dir))
-
-    try:
-        with duckdb.connect(str(database_path), read_only=True) as con:
-            _require_tables(
-                con,
-                [
-                    ("dataset", "split_manifest"),
-                    ("dataset", "all_splits"),
-                    ("dataset", "photo_observations"),
-                ],
+        unmaterialized = con.execute(
+            """
+            SELECT
+                (SELECT count(*) FROM (
+                    SELECT gbifID, split FROM dataset.split_manifest
+                    EXCEPT ALL
+                    SELECT gbifID, split FROM dataset.all_splits
+                ))
+                +
+                (SELECT count(*) FROM (
+                    SELECT gbifID, split FROM dataset.all_splits
+                    EXCEPT ALL
+                    SELECT gbifID, split FROM dataset.split_manifest
+                ))
+            """
+        ).fetchone()[0]
+        if unmaterialized:
+            raise ValueError(
+                "The working database partitions do not fully materialize "
+                f"the split manifest ({unmaterialized} differing rows)."
             )
-            mismatch = con.execute(
-                """
-                WITH source_manifest AS (
-                    SELECT gbifID, split FROM read_parquet(?)
-                )
-                SELECT
-                    (SELECT count(*) FROM (
-                        SELECT gbifID, split FROM dataset.split_manifest
-                        EXCEPT ALL
-                        SELECT gbifID, split FROM source_manifest
-                    ))
-                    +
-                    (SELECT count(*) FROM (
-                        SELECT gbifID, split FROM source_manifest
-                        EXCEPT ALL
-                        SELECT gbifID, split FROM dataset.split_manifest
-                    ))
-                """,
-                [str(split_manifest_path)],
-            ).fetchone()[0]
-            if mismatch:
-                raise ValueError(
-                    "The working database split assignments do not match the "
-                    f"manifest ({mismatch} differing rows)."
-                )
 
-            unmaterialized = con.execute(
-                """
-                SELECT
-                    (SELECT count(*) FROM (
-                        SELECT gbifID, split FROM dataset.split_manifest
-                        EXCEPT ALL
-                        SELECT gbifID, split FROM dataset.all_splits
-                    ))
-                    +
-                    (SELECT count(*) FROM (
-                        SELECT gbifID, split FROM dataset.all_splits
-                        EXCEPT ALL
-                        SELECT gbifID, split FROM dataset.split_manifest
-                    ))
-                """
-            ).fetchone()[0]
-            if unmaterialized:
-                raise ValueError(
-                    "The working database partitions do not fully materialize "
-                    f"the split manifest ({unmaterialized} differing rows)."
-                )
+        core_observer_overlaps = con.execute(
+            """
+            SELECT count(*)
+            FROM (
+                SELECT recordedBy
+                FROM dataset.all_splits
+                WHERE split IN ('train', 'val', 'test')
+                  AND recordedBy IS NOT NULL
+                GROUP BY recordedBy
+                HAVING count(DISTINCT split) > 1
+            )
+            """
+        ).fetchone()[0]
+        if core_observer_overlaps:
+            raise ValueError(
+                f"The working database core splits share "
+                f"{core_observer_overlaps} observers."
+            )
 
-            core_observer_overlaps = con.execute(
-                """
-                SELECT count(*)
-                FROM (
-                    SELECT recordedBy
-                    FROM dataset.all_splits
-                    WHERE split IN ('train', 'val', 'test')
-                      AND recordedBy IS NOT NULL
-                    GROUP BY recordedBy
-                    HAVING count(DISTINCT split) > 1
-                )
-                """
-            ).fetchone()[0]
-            if core_observer_overlaps:
-                raise ValueError(
-                    f"The working database core splits share "
-                    f"{core_observer_overlaps} observers."
-                )
-
-            output_metadata: dict[str, Any] = {}
-            for split in ALL_SPLITS:
-                query = f"""
+        exports: list[SnapshotExportSpec] = [
+            SnapshotExportSpec(
+                name=split,
+                query=f"""
                     SELECT
                         s.gbifID,
                         p.photo_id,
@@ -551,109 +401,62 @@ def export_split_parquets(
                     JOIN dataset.photo_observations AS p
                         ON p.gbifID = s.gbifID AND p.split = s.split
                     WHERE s.split = '{split}'
-                """
-                grain = "photo_observation"
-
-                parquet_path = temp_dir / f"{split}.parquet"
-                con.execute(
-                    f"""
-                    COPY ({query})
-                    TO ? (FORMAT PARQUET, COMPRESSION ZSTD)
-                    """,
-                    [str(parquet_path)],
-                )
-                row_count = _assert_query_matches_parquet(con, query, parquet_path)
-                observation_count = con.execute(
-                    """
-                    SELECT count(DISTINCT gbifID)
-                    FROM read_parquet(?)
-                    """,
-                    [str(parquet_path)],
-                ).fetchone()[0]
-                partition_observation_count = con.execute(
-                    "SELECT count(*) FROM dataset.all_splits WHERE split = ?",
-                    [split],
-                ).fetchone()[0]
-                photo_count = con.execute(
-                    """
-                        SELECT count(DISTINCT photo_id)
-                        FROM read_parquet(?)
-                        """,
-                    [str(parquet_path)],
-                ).fetchone()[0]
-
-                output_metadata[split] = {
-                    "file": parquet_path.name,
-                    "sha256": _sha256(parquet_path),
-                    "row_count": row_count,
-                    "partition_observation_count": partition_observation_count,
-                    "exported_observation_count": observation_count,
-                    "observations_without_photos": (
-                        partition_observation_count - observation_count
-                    ),
-                    "photo_count": photo_count,
-                    "grain": grain,
-                }
-
-            photo_query = """
-                SELECT
-                    photo_id,
-                    gbifID,
-                    split
-                FROM dataset.photo_observations
-            """
-            photo_path = temp_dir / "photo_observations.parquet"
-            con.execute(
-                f"""
-                COPY ({photo_query})
-                TO ? (FORMAT PARQUET, COMPRESSION ZSTD)
                 """,
-                [str(photo_path)],
+                extra_metrics=_make_split_extra_metrics(split),
             )
-            photo_rows = _assert_query_matches_parquet(con, photo_query, photo_path)
-            photo_count = con.execute(
-                "SELECT count(DISTINCT photo_id) FROM read_parquet(?)",
-                [str(photo_path)],
-            ).fetchone()[0]
+            for split in ALL_SPLITS
+        ]
+        exports.append(
+            SnapshotExportSpec(
+                name="photo_observations",
+                query="""
+                    SELECT
+                        photo_id,
+                        gbifID,
+                        split
+                    FROM dataset.photo_observations
+                """,
+                extra_metrics=_photo_observations_extra_metrics,
+            )
+        )
 
-            split_manifest_count = con.execute(
-                "SELECT count(*) FROM dataset.split_manifest"
-            ).fetchone()[0]
-            manifest = {
-                "dataset_version": version,
-                "snapshot_id": snapshot_id,
-                "created_at": datetime.now(timezone.utc).isoformat(),
+        manifest = export_locked_snapshot(
+            con,
+            output_dir=output_dir,
+            version=version,
+            exports=exports,
+            metadata={
                 "source_id": source_id or source_metadata.get("source_id"),
                 "working_database": _provenance_path(database_path),
-                "split_membership": {
-                    "path": _provenance_path(split_manifest_path),
-                    "sha256": split_manifest_sha256,
-                    "row_count": split_manifest_count,
-                    "provenance": source_metadata,
-                },
                 "core_observer_overlap_groups": core_observer_overlaps,
-                "outputs": output_metadata,
-                "photo_observations": {
-                    "file": photo_path.name,
-                    "sha256": _sha256(photo_path),
-                    "row_count": photo_rows,
-                    "unique_photo_count": photo_count,
-                },
-            }
-
-        stored_manifest = {
-            **manifest,
-            "snapshot_path": f"{version}/{snapshot_id}",
-        }
-        (temp_dir / "manifest.json").write_text(
-            json.dumps(stored_manifest, indent=2, sort_keys=True) + "\n"
+            },
+            split_manifest_path=split_manifest_path,
+            db_split_table="dataset.split_manifest",
+            id_column="gbifID",
+            split_column="split",
+            project_root=PROJECT_ROOT,
         )
-        os.replace(temp_dir, snapshot_dir)
-        manifest["snapshot_path"] = str(snapshot_dir)
-        return manifest
+
+    # Preserve historical manifest contract: photo_observations is top-level
+    # while outputs holds only the 8 split parquet entries.
+    photo_obs_meta = manifest["outputs"].pop("photo_observations")
+    manifest["photo_observations"] = photo_obs_meta
+    snapshot_dir = Path(manifest["snapshot_path"])
+    stored_manifest = {
+        **manifest,
+        "snapshot_path": f"{version}/{manifest['snapshot_id']}",
+    }
+    manifest_file = snapshot_dir / "manifest.json"
+    temp_manifest = snapshot_dir / f".manifest.json.{uuid.uuid4().hex}.tmp"
+    try:
+        temp_manifest.write_text(
+            json.dumps(stored_manifest, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(temp_manifest, manifest_file)
     finally:
-        if temp_dir.exists():
-            shutil.rmtree(temp_dir)
+        temp_manifest.unlink(missing_ok=True)
+    return manifest
 
 
 def reconcile_export_with_photos(
@@ -676,16 +479,12 @@ def reconcile_export_with_photos(
         photos_dirs = [Path(p).resolve() for p in photos_dir]
     output_dir = Path(output_dir).resolve()
 
-    if not snapshot_dir.is_dir():
-        raise FileNotFoundError(f"Snapshot directory not found: {snapshot_dir}")
+    parent_manifest = verify_snapshot(snapshot_dir)
     for dir in photos_dirs:
         if not dir.is_dir():
             raise FileNotFoundError(f"Photos directory not found: {dir}")
 
     parent_manifest_path = snapshot_dir / "manifest.json"
-    if not parent_manifest_path.is_file():
-        raise FileNotFoundError(f"Snapshot manifest not found: {parent_manifest_path}")
-    parent_manifest = json.loads(parent_manifest_path.read_text())
     parent_outputs = parent_manifest.get("outputs")
     parent_photo_observations = parent_manifest.get("photo_observations")
     if not isinstance(parent_outputs, dict) or not isinstance(
@@ -695,19 +494,11 @@ def reconcile_export_with_photos(
     if any(split not in parent_outputs for split in ALL_SPLITS):
         raise ValueError("Snapshot manifest is missing split output metadata.")
 
-    required_files = {
-        **{split: f"{split}.parquet" for split in ALL_SPLITS},
-        "photo_observations": "photo_observations.parquet",
-    }
-    for key, filename in required_files.items():
-        parquet_path = snapshot_dir / filename
-        if not parquet_path.is_file():
-            raise FileNotFoundError(f"Snapshot Parquet not found: {parquet_path}")
-        metadata = (
-            parent_outputs[key] if key in ALL_SPLITS else parent_photo_observations
-        )
-        if metadata.get("sha256") != _sha256(parquet_path):
-            raise ValueError(f"Snapshot checksum mismatch: {parquet_path}")
+    photo_obs_file = snapshot_dir / "photo_observations.parquet"
+    if not photo_obs_file.is_file():
+        raise FileNotFoundError(f"Snapshot Parquet not found: {photo_obs_file}")
+    if parent_photo_observations.get("sha256") != sha256_file(photo_obs_file):
+        raise ValueError(f"Snapshot checksum mismatch: {photo_obs_file}")
 
     available_photo_ids = set()
     for photo_dir in photos_dirs:
@@ -837,7 +628,7 @@ def reconcile_export_with_photos(
                 output_metadata[split] = {
                     **parent_outputs.get(split, {}),
                     "file": output_path.name,
-                    "sha256": _sha256(output_path),
+                    "sha256": sha256_file(output_path),
                     "row_count": kept_rows,
                     "exported_observation_count": observations_kept,
                     "observations_without_photos": (
@@ -890,7 +681,7 @@ def reconcile_export_with_photos(
             photo_observations_metadata = {
                 **parent_photo_observations,
                 "file": photo_observations_output.name,
-                "sha256": _sha256(photo_observations_output),
+                "sha256": sha256_file(photo_observations_output),
                 "row_count": photo_rows_kept,
                 "unique_photo_count": photo_count,
             }
@@ -933,13 +724,13 @@ def reconcile_export_with_photos(
             "photo_observations": photo_observations_metadata,
             "dropped_photo_ids": {
                 "file": dropped_ids_path.name,
-                "sha256": _sha256(dropped_ids_path),
+                "sha256": sha256_file(dropped_ids_path),
                 "row_count": dropped_id_count,
             },
             "reconciliation": {
                 "parent_snapshot": {
                     "path": _provenance_path(snapshot_dir),
-                    "manifest_sha256": _sha256(parent_manifest_path),
+                    "manifest_sha256": sha256_file(parent_manifest_path),
                 },
                 "photos_dir": [_provenance_path(d) for d in photos_dirs],
                 "available_photo_count": len(available_photo_ids),
