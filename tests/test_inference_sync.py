@@ -6,11 +6,11 @@ from plant_pheno.data import DuckDBAdapter
 from plant_pheno.inference.sync import InatDataSynchronizer
 
 
-def test_inference_sql_loader_uses_inat_query_folder(tmp_path):
+def test_inference_sql_loader_uses_serving_query_folder(tmp_path):
     query_dir = tmp_path / "queries"
-    inat_query_dir = query_dir / "inat"
-    inat_query_dir.mkdir(parents=True)
-    (inat_query_dir / "init.sql").write_text(
+    serving_query_dir = query_dir / "serving"
+    serving_query_dir.mkdir(parents=True)
+    (serving_query_dir / "init.sql").write_text(
         "CREATE TABLE sample AS SELECT 42 AS value"
     )
     synchronizer = InatDataSynchronizer(

@@ -137,12 +137,14 @@ of `generate` in the workflow above.
 
 The YAML `schema` section lists namespace SQL files that the runner applies
 before loading macros or executing each raw/stage/features stage. Keep GBIF
-namespaces in [00_namespaces.sql](../queries/gbif/schema/00_namespaces.sql) as
+namespaces in [00_namespaces.sql](../queries/datasets/inat_pheno_107k/schema/00_namespaces.sql) as
 the central, ordered schema declaration.
 
-Since GBIF macros reference tables created during
-staging, `macros/main.sql` is an explicit stage step after `staging/02_main`,
-not an early `macros_dir` load.
+Dataset-agnostic macros in [`queries/common/macros/`](../queries/common/macros/) use
+deferred `query_table()` binding and are loaded upfront via `macros_dir`. Since
+`geo_test_set()` in [`macros/geo_splits.sql`](../queries/datasets/inat_pheno_107k/macros/geo_splits.sql)
+binds `staging.candidates` directly, it runs as an explicit stage step after
+`staging/02_main`.
 
 ## Hugging Face Hub packaging & attribution
 

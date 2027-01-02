@@ -1,8 +1,13 @@
+-- Ingest a GBIF Darwin Core Archive (occurrence.txt + multimedia.txt) into DuckDB.
+-- Override `dwca_dir` beforehand if ingesting a different archive:
+--   SET VARIABLE dwca_dir = 'datasets/my_dataset/dwca';
+
 SET memory_limit = '8GB';
 SET temp_directory = '/tmp/duckdb_tmp';
+SET VARIABLE dwca_dir = COALESCE(getvariable('dwca_dir'), 'datasets/gbif_cv_pheno/dwca');
 
 CREATE OR REPLACE TABLE main.occurrence AS
-SELECT * FROM read_csv('datasets/gbif_cv_pheno/dwca/occurrence.txt',
+SELECT * FROM read_csv(getvariable('dwca_dir') || '/occurrence.txt',
                        delim = '\t',
                        header = true,
                        quote = '',
@@ -10,9 +15,9 @@ SELECT * FROM read_csv('datasets/gbif_cv_pheno/dwca/occurrence.txt',
                        nullstr = '',
                        types = {'gbifID': 'BIGINT'});
 
--- Extension rows link to the core through coreid
+-- Extension rows link to the core through gbifID
 CREATE OR REPLACE TABLE main.multimedia AS
-SELECT * FROM read_csv('datasets/gbif_cv_pheno/dwca/multimedia.txt',
+SELECT * FROM read_csv(getvariable('dwca_dir') || '/multimedia.txt',
                        delim = '\t',
                        header = true,
                        quote = '',

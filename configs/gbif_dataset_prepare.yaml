@@ -2,8 +2,9 @@ db_path: ../datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb
 extensions:
   - spatial
 lineage: true
+macros_dir: ../queries/common/macros
 schema:
-  dir: ../queries/gbif/schema
+  dir: ../queries/datasets/inat_pheno_107k/schema
   steps:
     - 00_namespaces
 sources:
@@ -20,16 +21,16 @@ sources:
     kind: shp
 
 raw:
-  dir: ../queries/gbif
+  dir: ../queries/datasets/inat_pheno_107k
   steps:
     - raw/02_main
 stage:
-  dir: ../queries/gbif
+  dir: ../queries/datasets/inat_pheno_107k
   steps:
     - staging/00_schema
     - staging/01_exclusions
     - staging/02_main
-    - macros/main
+    - macros/geo_splits
     - staging/03_prep_geo_sets
     - staging/04_ecoregions
     - tests/00_schema

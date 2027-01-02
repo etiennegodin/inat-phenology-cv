@@ -23,7 +23,7 @@ Everything in the main package lives under `src/plant_pheno/`, paired with the [
 Top-level repository directories outside `src/plant_pheno/`:
 
 - `configs/` — Hydra config groups (`env`, `command`, `architecture`, `experiment`) and GBIF pipeline YAMLs
-- `queries/` — DuckDB SQL scripts for GBIF staging, splits, Kish `DEFF` macros, and taxonomic baselines
+- `queries/` — DuckDB SQL scripts split into `common/` (shared Kish `DEFF` & empirical-Bayes macros, DwC-A & photo-ingest templates), `datasets/inat_pheno_107k/` (benchmark staging, splits, baselines, reporting), and `serving/` (inference schema)
 - `manifests/` — Frozen split manifests (`gbif_cv_pheno_v1_splits.parquet` + `.json`)
 - `notebooks/metrics/` & `results/` — Evaluation notebooks, exported benchmark CSV/Markdown tables, and bootstrap CIs
 - `scripts/`, `external/`, `tests/`, `docs/` — Utility scripts, `inat_dataset_tools` + `dinov3` submodules, pytest suite, and design docs
@@ -72,7 +72,7 @@ A `HardwareProfile` reads the machine's resources for image-RAM preloading (`Unc
 
 ## Data layer
 
-Dataset preparation uses `inat_dataset_tools` (`sql_pipeline` and `ingest`) with ordered DuckDB SQL scripts (`queries/gbif/`) in a raw → staged → features pattern, followed by deterministic split-manifest freezing and reconciled Parquet exports (`plant_pheno.data.gbif_dataset`). Training and evaluation read the exported Parquet splits (`train`, `val`, `test_geo_1`–`test_geo_4`, `test_species`), while `evaluation.py` logs aggregate metrics to `data/model_evaluations.duckdb` and per-observation logits/probabilities to `data/eval_predictions/` for downstream bootstrap and calibration analysis. Serving databases remain separate from training data. Label corrections are stored as an overlay keyed by observation ID rather than in-place edits.
+Dataset preparation uses `inat_dataset_tools` (`sql_pipeline` and `ingest`) with shared macros (`queries/common/`) and ordered DuckDB SQL scripts (`queries/datasets/inat_pheno_107k/`) in a raw → staged → features pattern, followed by deterministic split-manifest freezing and reconciled Parquet exports (`plant_pheno.data.gbif_dataset`). Training and evaluation read the exported Parquet splits (`train`, `val`, `test_geo_1`–`test_geo_4`, `test_species`), while `evaluation.py` logs aggregate metrics to `data/model_evaluations.duckdb` and per-observation logits/probabilities to `data/eval_predictions/` for downstream bootstrap and calibration analysis. Serving databases remain separate from training data. Label corrections are stored as an overlay keyed by observation ID rather than in-place edits.
 
 ## Separation of concerns
 

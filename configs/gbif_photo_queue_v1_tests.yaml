@@ -6,6 +6,6 @@ sources:
     kind: duckdb
     table: dataset.photo_observations
 features:
-  dir: ../queries/gbif/ingest
+  dir: ../queries/datasets/inat_pheno_107k/ingest
   steps:
-    - 04_sync_photo_queue_tests
+    - sync_photo_queue_tests

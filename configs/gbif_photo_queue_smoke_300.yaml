@@ -6,6 +6,6 @@ sources:
     kind: duckdb
     table: smoke_data.photo_observations
 features:
-  dir: ../queries/gbif/ingest
+  dir: ../queries/common/inat_ingest
   steps:
-    - 03_sync_photo_queue
+    - sync_photo_queue
