@@ -91,6 +91,12 @@ The manifest distinguishes assigned observations from observations represented
 in the photo-level core exports, so records without an eligible photo remain
 visible in the counts rather than being silently counted as exported.
 
+Generic split-manifest validation, atomic snapshot export, bidirectional
+`EXCEPT ALL` parity checks, and SHA-256 verification are delegated to
+`inat_dataset_tools.sql_pipeline.manifest`, while GBIF-specific queries, nested
+`StratifiedGroupKFold` splitting, observer-disjointness checks, and on-disk
+photo reconciliation remain in `plant_pheno.data.gbif_dataset`.
+
 ## Reuse the shared photo cache
 
 Synchronize the version's unique core photo IDs into the existing queue and
@@ -137,9 +143,28 @@ of `generate` in the workflow above.
 
 The YAML `schema` section lists namespace SQL files that the runner applies
 before loading macros or executing each raw/stage/features stage. Keep GBIF
-namespaces in [00_namespaces.sql](../queries/gbif/schema/00_namespaces.sql) as
+namespaces in [00_namespaces.sql](../queries/datasets/inat_pheno_107k/schema/00_namespaces.sql) as
 the central, ordered schema declaration.
 
-Since GBIF macros reference tables created during
-staging, `macros/main.sql` is an explicit stage step after `staging/02_main`,
-not an early `macros_dir` load.
+Dataset-agnostic macros in [`queries/common/macros/`](../queries/common/macros/) use
+deferred `query_table()` binding and are loaded upfront via `macros_dir`. Since
+`geo_test_set()` in [`macros/geo_splits.sql`](../queries/datasets/inat_pheno_107k/macros/geo_splits.sql)
+binds `staging.candidates` directly, it runs as an explicit stage step after
+`staging/02_main`.
+
+## Hugging Face Hub packaging & attribution
+
+To export per-photo CC-BY-NC attribution metadata and upload the clean root
+layout (`data/*.parquet`, `photo_attribution.parquet`, `manifests/`,
+`photos/core/`, `photos/ood/`, `README.md`) to
+[`etiennegodin/inat-plant-phenology-cc-by-nc-107k`](https://huggingface.co/datasets/etiennegodin/inat-plant-phenology-cc-by-nc-107k):
+
+```bash
+python scripts/export_photo_attribution.py
+python scripts/package_and_upload_hf.py \
+  --dataset v1_full \
+  --readme-path artifacts/dataset_cards/inat-plant-phenology-cc-by-nc-107k.md \
+  --manifest-path manifests/gbif_cv_pheno_v1_splits.parquet \
+  --tag v1 \
+  --public
+```

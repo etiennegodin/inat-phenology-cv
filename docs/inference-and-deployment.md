@@ -56,7 +56,16 @@ Predictions and attention weights use composite primary keys, `(observation_id, 
 
 Models trained with `pos_weight` produce skewed raw probabilities on rarer classes (`Fruiting`, `Flower_Budding`). Post-hoc per-class Platt scaling and plateau-centered F1 thresholds are fit strictly on `val` via `scripts/fit_calibration.py` (`plant_pheno.calibration`) and persisted as versioned JSON files under `artifacts/calibration/<run_id>.calibration.json`.
 
-At inference time, `plant_pheno.inference.calibration.CalibrationParams` applies `sigmoid(scale * logit + bias)` and thresholds calibrated probabilities in `CLASS_ORDER`. `resolve_checkpoint_and_calibration()` auto-discovers `<checkpoint_stem>.calibration.json` next to a local `.pth` checkpoint.
+At inference time, `plant_pheno.inference.calibration.CalibrationParams` wraps `ml_eval_tools.calibration.params.CalibrationParams` (staying strictly NumPy-only in Modal and `.github/workflows/deploy.yml`, which install base `external/ml_eval_tools` without `[fit]` or `[metrics]`) to apply `sigmoid(scale * logit + bias)` and threshold calibrated probabilities in `CLASS_ORDER`. On the training/evaluation side, `plant_pheno.calibration` delegates fitting, calibration diagnostics, and plateau-centered F1 threshold selection to `ml_eval_tools`. `resolve_checkpoint_and_calibration()` auto-discovers `<checkpoint_stem>.calibration.json` next to a local `.pth` checkpoint (falling back to `calibration.json` in single-model directories or HF model repos).
+
+## Hugging Face Hub model repos & serving
+
+Each finalist model is published in its own Hugging Face Model Repo via `scripts/upload_model_hf.py` with a flat root layout (`model.pth`, `calibration.json`, `metadata.json`, `README.md`) and version tags:
+
+- [`etiennegodin/plant-phenology-bioclip2`](https://huggingface.co/etiennegodin/plant-phenology-bioclip2) (`plant_pheno_bioclip2`, `v2`)
+- [`etiennegodin/plant-phenology-dinov3`](https://huggingface.co/etiennegodin/plant-phenology-dinov3) (`plant_pheno_dinov3`, `v1`)
+
+The local web UI can be launched via `inat-plant-phenology-app`, and `deploy/modal_app.py` serves both model repos on Modal T4 GPUs behind the [HF Static Space](https://huggingface.co/spaces/etiennegodin/inat-plant-phenology).
 
 ## Status
 

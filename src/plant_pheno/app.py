@@ -122,6 +122,8 @@ class ModelVersionInfo(BaseModel):
 class RegisteredModelInfo(BaseModel):
     name: str
     description: str | None = None
+    hf_repo_id: str | None = None
+    hf_url: str | None = None
     versions: list[ModelVersionInfo] = Field(default_factory=list)
 
 
@@ -456,10 +458,14 @@ def list_configured_models(
         description = next(
             (s.description for s in specs_for_name if s.description), None
         )
+        hf_repo_id = next((s.hf_repo_id for s in specs_for_name if s.hf_repo_id), None)
+        hf_url = f"https://huggingface.co/{hf_repo_id}" if hf_repo_id else None
         results.append(
             RegisteredModelInfo(
                 name=name,
                 description=description,
+                hf_repo_id=hf_repo_id,
+                hf_url=hf_url,
                 versions=[ModelVersionInfo(version=s.version) for s in specs_for_name],
             )
         )

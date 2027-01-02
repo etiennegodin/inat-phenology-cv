@@ -13,4 +13,5 @@ dependencies:
   - pip
   - pip:
     - -e "external/inat_dataset_tools[client,sql]"
+    - -e "external/ml_eval_tools[all]"
     - -e ".[dev]"      # Your local dev installation

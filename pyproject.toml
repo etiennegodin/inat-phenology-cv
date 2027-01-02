@@ -7,8 +7,8 @@ where = ["src"]
 
 [project]
 name = "plant_pheno"
-version = "0.0.1"
-description = "Plant phenology classification with transfer learning"
+version = "1.0.0"
+description = "Multi-image plant phenology MIL pipeline, OOD benchmark, and calibrated BioCLIP 2 / DINOv3 inference"
 authors = [{ name="Etienne Godin", email="etiennegodin@duck.com" }]
 requires-python = ">=3.11"
 

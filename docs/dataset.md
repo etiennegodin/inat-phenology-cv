@@ -1,4 +1,6 @@
-# Dataset (`gbif_cv_pheno` v1)
+# Dataset (`inat-plant-phenology-cc-by-nc-107k` / local `gbif_cv_pheno` v1)
+
+Published on Hugging Face Hub as [`etiennegodin/inat-plant-phenology-cc-by-nc-107k`](https://huggingface.co/datasets/etiennegodin/inat-plant-phenology-cc-by-nc-107k).
 
 ## Source and scope
 
@@ -16,7 +18,7 @@ The raw GBIF Darwin Core archive contains **8,654,994** occurrence records match
 
 ## Filtering and labels
 
-From the raw archive, records are filtered via ordered DuckDB stages in [`queries/gbif/`](../queries/gbif/):
+From the raw archive, records are filtered via ordered DuckDB stages in [`queries/datasets/inat_pheno_107k/`](../queries/datasets/inat_pheno_107k/):
 
 1. **Taxon scope:** restricted to **2,896** plant taxa observed in Québec (`stateProvince ILIKE 'Québec'`).
 2. **Phenology annotation:** requires non-null `reproductiveCondition` (**1,456,070** records across the full polygon).
@@ -37,9 +39,9 @@ Only annotated observations are included; negative labels correspond to explicit
 Splits are carved deterministically by geography, taxonomy, and observer (`recordedBy`) and frozen in [`manifests/gbif_cv_pheno_v1_splits.parquet`](../manifests/gbif_cv_pheno_v1_splits.parquet) (**295,722** candidate assignments across core + challenge pools, subsampled to **106,634** evaluation/training observations):
 
 - **Geographic bands (`distance2Montreal`):** core splits draw from `< 400 km` around Montréal (spanning Vermont, Massachusetts, New York, Québec, New Hampshire, Ontario, Maine, Connecticut, Rhode Island, and Pennsylvania). Four concentric distance bands with buffer gaps form geographic challenge splits (`test_geo_1`: 500–600 km, `test_geo_2`: 650–900 km, `test_geo_3`: 1,000–1,300 km, `test_geo_4`: `> 1,350 km`). Observers appearing in multiple bands are excluded from cross-band leakage so core and geographic splits keep strictly disjoint observers.
-- **Taxonomic hold-out (`test_species`):** **26** genera with 800–1,200 observations in the core `< 400 km` band (**97** species, **25,632** candidate observations; [`queries/gbif/tests/01_species.sql`](../queries/gbif/tests/01_species.sql)) are excluded from all core splits and geographic challenge splits. When `tests.species_candidates` is deterministically subsampled (`md5(gbifID)`) to 7,300 observations, **87** of those 97 species appear in `test_species` (the remaining 10 rare species in those genera had too few records to land in the 7,300 sample).
-- **Core observer capping and partitioning:** core-eligible observations (135,357) are capped at **50 observations per observer** (`70,134` rows after observer exclusions in `train.candidates_capped`; [`queries/gbif/train/01_pre.sql`](../queries/gbif/train/01_pre.sql)) and partitioned with nested `StratifiedGroupKFold` (outer 10 folds seed 42 → 1 fold of **7,301** rows for `test`; inner 5 folds seed 43 for `val` vs. `train`, grouped by `recordedBy`). Core splits and all four geographic challenge splits have **0** overlapping observers with `train`.
-- **Challenge split capping and 7,300-row subsampling:** each of the five challenge candidate pools is lightly capped per observer (400–1,000) to control cluster inflation and deterministically subsampled (`md5(gbifID)`) to **7,300 observations** to match `test` ([`queries/gbif/tests/03_commit.sql`](../queries/gbif/tests/03_commit.sql)).
+- **Taxonomic hold-out (`test_species`):** **26** genera with 800–1,200 observations in the core `< 400 km` band (**97** species, **25,632** candidate observations; [`queries/datasets/inat_pheno_107k/tests/01_species.sql`](../queries/datasets/inat_pheno_107k/tests/01_species.sql)) are excluded from all core splits and geographic challenge splits. When `tests.species_candidates` is deterministically subsampled (`md5(gbifID)`) to 7,300 observations, **87** of those 97 species appear in `test_species` (the remaining 10 rare species in those genera had too few records to land in the 7,300 sample).
+- **Core observer capping and partitioning:** core-eligible observations (135,357) are capped at **50 observations per observer** (`70,134` rows after observer exclusions in `train.candidates_capped`; [`queries/datasets/inat_pheno_107k/train/01_pre.sql`](../queries/datasets/inat_pheno_107k/train/01_pre.sql)) and partitioned with nested `StratifiedGroupKFold` (outer 10 folds seed 42 → 1 fold of **7,301** rows for `test`; inner 5 folds seed 43 for `val` vs. `train`, grouped by `recordedBy`). Core splits and all four geographic challenge splits have **0** overlapping observers with `train`.
+- **Challenge split capping and 7,300-row subsampling:** each of the five challenge candidate pools is lightly capped per observer (400–1,000) to control cluster inflation and deterministically subsampled (`md5(gbifID)`) to **7,300 observations** to match `test` ([`queries/datasets/inat_pheno_107k/tests/03_commit.sql`](../queries/datasets/inat_pheno_107k/tests/03_commit.sql)).
 
 | Split | Candidate pool | Applied observer cap | Eval obs | Reconciled photos | Photos/Obs | Observers | Species | Flowering | Fruiting | Flower Budding |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -56,7 +58,7 @@ The unified reconciled snapshot (`datasets/gbif_cv_pheno/exports/v1/20261218T034
 
 ### Observer capping & 7,300-row split sizing (Kish `DEFF` & standard error)
 
-Active iNaturalist power-users can contribute thousands of correlated observations, inflating cluster variance. Using the `test_set_stats()` DuckDB macro ([`queries/gbif/macros/main.sql`](../queries/gbif/macros/main.sql)), I estimated the ANOVA intracluster correlation $\rho$ on the rarest class (`Flower_Budding`, `label[3]`) and computed the unequal-cluster **Kish design effect**:
+Active iNaturalist power-users can contribute thousands of correlated observations, inflating cluster variance. Using the `test_set_stats()` DuckDB macro ([`queries/common/macros/observer_stats.sql`](../queries/common/macros/observer_stats.sql)), I estimated the ANOVA intracluster correlation $\rho$ on the rarest class (`Flower_Budding`, `label[3]`) and computed the unequal-cluster **Kish design effect**:
 
 $$\text{DEFF} = 1 + \rho\left(\bar{m} - 1 + \frac{\sigma_m^2}{\bar{m}}\right), \qquad N_{\text{eff}} = \frac{N}{\text{DEFF}}, \qquad \text{SE}(p) = \sqrt{\frac{p(1 - p)}{N_{\text{eff}}}}$$
 
@@ -99,7 +101,7 @@ Across all 106,634 observations in `dataset.licenses_counts`:
 | `CC_BY_4_0` | 5,026 | 4.7% |
 | `CC0_1_0` | 3,953 | 3.7% |
 
-Because 91.6% of v1 observations carry Non-Commercial (`CC-BY-NC-4.0`) licenses, raw photos and v1 model weights are restricted to non-commercial research/portfolio use and are not redistributed publicly. A commercial-safe `v2` filtering strictly to `CC0`/`CC-BY` (without the Québec species filter) is tracked in Issue `#9`.
+Because 91.6% of v1 observations carry Non-Commercial (`CC-BY-NC-4.0`) licenses, the dataset and v1 model weights are released strictly for **non-commercial research and educational use**, with per-photo creator, source URL, and license attribution exported via `scripts/export_photo_attribution.py` into `photo_attribution.parquet`. A commercial-safe `v2` filtering strictly to `CC0`/`CC-BY` (without the Québec species filter) is tracked in Issue `#9`.
 
 ## Core label combinations
 

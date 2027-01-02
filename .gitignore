@@ -212,6 +212,8 @@ __marimo__/
 # Project
 data/
 datasets/
+!queries/datasets/
+!queries/datasets/**
 
 !src/*/data
 .vscode/

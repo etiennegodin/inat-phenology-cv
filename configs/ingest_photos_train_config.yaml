@@ -2,7 +2,7 @@ paths:
   db_path: datasets/gbif_cv_pheno/train_photos.duckdb
   photos_dir: datasets/gbif_cv_pheno/photos/train
   features_dir: datasets/gbif_cv_pheno/exports
-  query_dir: queries/gbif/inat_ingest
+  query_dir: queries/common/inat_ingest
   extensions: [httpfs]
 
 photos:

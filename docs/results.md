@@ -23,7 +23,7 @@ A prevalence-only classifier scores 0.0 and a perfect classifier scores 1.0, put
 To check how much visual models add beyond taxonomic priors and seasonal/geographic cues, I compare both vision finalists against three increasingly strong **no-pixel** baselines fitted strictly on `train`:
 
 1. **Global Prior (`baseline_global`):** constant training-set prevalence per class.
-2. **Species Prior (`baseline_species`):** empirical Bayes hierarchical taxonomic backoff (`species → genus → family → order → class → global`, see [`queries/gbif/baselines/species.sql`](../queries/gbif/baselines/species.sql)), shrinking sparse taxon counts toward parent-rank priors.
+2. **Species Prior (`baseline_species`):** empirical Bayes hierarchical taxonomic backoff (`species → genus → family → order → class → global`, see [`queries/datasets/inat_pheno_107k/baselines/species.sql`](../queries/datasets/inat_pheno_107k/baselines/species.sql) and [`queries/common/macros/taxonomy_priors.sql`](../queries/common/macros/taxonomy_priors.sql)), shrinking sparse taxon counts toward parent-rank priors.
 3. **Metadata GBM (`baseline_gbm`):** LightGBM trained on day-of-year, coordinates, ecoregions, and taxonomy (no pixels).
 
 I report both **Pooled** scores (3-seed mean ± std for vision models) and **Within-Species** scores (evaluated on the primary registered checkpoint `seed=42`, averaging per-`taxonID` scores across all taxa with at least **5 positives and 5 negatives** in that split: 55–77 qualifying taxa per class in `test`, 51–83 across `test_geo_1`–`4`, and 39–53 of the 87 species in `test_species`). Any constant-per-species predictor scores 0.0 within species by construction.
@@ -192,12 +192,13 @@ Generated from `datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb` (`dataset.all_sp
 
 ## Reproducibility
 
-All summary CSVs in [`results/`](../results/) and figures in [`docs/figs/`](figs/) are generated from `data/model_evaluations.duckdb`, `data/eval_predictions/*.parquet`, and `datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb` via [`queries/reporting/`](../queries/reporting/) and [`notebooks/metrics/`](../notebooks/metrics/):
+All summary CSVs in [`results/`](../results/) and figures in [`docs/figs/`](figs/) are generated from `data/model_evaluations.duckdb`, `data/eval_predictions/*.parquet`, and `datasets/gbif_cv_pheno/gbif_cv_pheno_v1.duckdb` via [`queries/datasets/inat_pheno_107k/reporting/`](../queries/datasets/inat_pheno_107k/reporting/) and [`notebooks/metrics/`](../notebooks/metrics/):
 
-- [`queries/reporting/01_eval_macros_and_views.sql`](../queries/reporting/01_eval_macros_and_views.sql) & [`02_export_results.sql`](../queries/reporting/02_export_results.sql): DuckDB macros, `ws.*` / `lift.*` / `results.*` views, and CSV exports (`results/pr_*.csv`).
-- [`queries/reporting/dataset_split_card.sql`](../queries/reporting/dataset_split_card.sql): split summary card, train-overlap leakage audit, and license counts.
+- [`queries/datasets/inat_pheno_107k/reporting/01_eval_macros_and_views.sql`](../queries/datasets/inat_pheno_107k/reporting/01_eval_macros_and_views.sql) & [`02_export_results.sql`](../queries/datasets/inat_pheno_107k/reporting/02_export_results.sql): DuckDB macros, `ws.*` / `lift.*` / `results.*` views, and CSV exports (`results/pr_*.csv`).
+- [`queries/datasets/inat_pheno_107k/reporting/dataset_split_card.sql`](../queries/datasets/inat_pheno_107k/reporting/dataset_split_card.sql): split summary card, train-overlap leakage audit, and license counts.
 - [`backbone_comparisons.ipynb`](../notebooks/metrics/backbone_comparisons.ipynb): `val` backbone × aggregator & unfreezing sweep plots.
 - [`within_species_pr_auc.ipynb`](../notebooks/metrics/within_species_pr_auc.ipynb) & [`per_class_breakdown.ipynb`](../notebooks/metrics/per_class_breakdown.ipynb): within-species evaluation table (`within_species_evaluation`) and per-class heatmap.
 - [`recordedBy_bootstrap.ipynb`](../notebooks/metrics/recordedBy_bootstrap.ipynb): paired observer-cluster bootstrap CIs (`boot.results`, `results/bootstrap_macro_ci.csv`).
+- [`fig0_mil_attention_example.ipynb`](../notebooks/metrics/fig0_mil_attention_example.ipynb): Multi-photo bag & `CLAM-MB` attention examples (`docs/figs/mil_bag_attention_example.png`).
 - [`fig1_ood_results.ipynb`](../notebooks/metrics/fig1_ood_results.ipynb): Figure 1 (`docs/figs/ood_generalization_and_delta.png`).
 - [`scripts/fit_calibration.py`](../scripts/fit_calibration.py) & [`notebooks/calibration/calibration.ipynb`](../notebooks/calibration/calibration.ipynb): `val`-only Platt calibration fitting, plateau-centered threshold locking, held-out OOD calibration audit, and versioned [`artifacts/calibration/`](../artifacts/calibration/) JSON exports.

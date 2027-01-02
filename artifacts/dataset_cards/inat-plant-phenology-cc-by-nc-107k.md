@@ -67,11 +67,11 @@ All splits are carved deterministically by geography, taxonomy, and observer (`r
 
 | Path | Contents |
 | :--- | :--- |
-| `exports/v1/<snapshot>/` | Split Parquet tables (`train`, `val`, `test`, `test_geo_1`–`4`, `test_species`), `photo_observations.parquet`, and `photo_attribution.parquet` (per-photo `rights_holder`, `creator`, `observation_url`, `photo_url`, `photo_license_url`) |
-| `manifests/` | Frozen deterministic split assignment manifest (`gbif_cv_pheno_v1_splits.parquet`) |
-| `photos/v1/shard_*.tar` | Uncompressed `.tar` shards containing flat `<photo_id>.jpg` (`medium` size) for core splits |
-| `photos/v1_tests/shard_*.tar` | Uncompressed `.tar` shards containing flat `<photo_id>.jpg` (`medium` size) for OOD challenge splits |
-| `exports/smoke_300/` & `photos/smoke_300/` | Optional lightweight 300-observation smoke-test subset for fast pipeline checks |
+| `data/` | Split Parquet tables (`train.parquet`, `val.parquet`, `test.parquet`, `test_geo_1.parquet`–`test_geo_4.parquet`, `test_species.parquet`) with columns `['gbifID', 'photo_id', 'label', 'split']` |
+| `photo_attribution.parquet` | Per-photo CC-BY-NC attribution table keyed on `photo_id` (`rights_holder`, `creator`, `observation_url`, `photo_url`, `photo_license_url`) |
+| `manifests/` | Frozen deterministic split assignment manifest (`gbif_cv_pheno_v1_splits.parquet`) and reconciled `photo_observations.parquet` |
+| `photos/core/shard_*.tar` | Uncompressed `.tar` shards containing flat `<photo_id>.jpg` (`medium` size) for core splits (`train`, `val`, `test`) |
+| `photos/ood/shard_*.tar` | Uncompressed `.tar` shards containing flat `<photo_id>.jpg` (`medium` size) for OOD challenge splits (`test_geo_1`–`4`, `test_species`) |
 
 ---
 
@@ -89,7 +89,9 @@ Full pipeline documentation and SQL queries are available in [docs/dataset.md](h
 
 ## Licensing & Attribution
 
-Individual observations and photographs retain their original iNaturalist / GBIF contributor licenses. Across all 106,634 observations:
+Individual observations and photographs retain their original iNaturalist / GBIF contributor licenses.
+
+**Observation-level licenses (`106,634` GBIF occurrence records):**
 
 | License | Observations | Share |
 | :--- | ---: | ---: |
@@ -97,7 +99,19 @@ Individual observations and photographs retain their original iNaturalist / GBIF
 | `CC-BY-4.0` | 5,026 | 4.7% |
 | `CC0-1.0` | 3,953 | 3.7% |
 
-Because 91.6% of observations are licensed under **`CC-BY-NC-4.0`**, this dataset release is restricted to **non-commercial research and educational use only**.
+**Per-photo licenses (`173,675` reconciled images in `photo_attribution.parquet`):**
+
+| License | Photos | Share |
+| :--- | ---: | ---: |
+| `CC BY-NC 4.0` | 156,131 | 89.90% |
+| `CC BY 4.0` | 8,992 | 5.18% |
+| `CC0 1.0` | 5,902 | 3.40% |
+| `CC BY-NC-ND 4.0` | 1,685 | 0.97% |
+| `CC BY-NC-SA 4.0` | 441 | 0.25% |
+| `CC BY-SA 4.0` | 349 | 0.20% |
+| `CC BY-ND 4.0` | 175 | 0.10% |
+
+Because `91.1%` of photos (`91.6%` of observations) carry Non-Commercial (`-NC`) terms and `1.1%` carry No-Derivatives (`-ND`) terms, this dataset release is restricted to **non-commercial research and educational use only**. Consult `photo_attribution.parquet` (`rights_holder`, `creator`, `observation_url`, `photo_url`, `photo_license_url`) for the exact license and attribution governing each individual photograph.
 
 ### Citation
 

@@ -46,6 +46,12 @@ image = (
         ignore=[".git", "**/__pycache__"],
     )
     .add_local_dir(
+        ROOT_DIR / "external" / "ml_eval_tools",
+        "/app/external/ml_eval_tools",
+        copy=True,
+        ignore=[".git", "**/__pycache__"],
+    )
+    .add_local_dir(
         ROOT_DIR / "external" / "dinov3",
         "/app/external/dinov3",
         copy=True,
@@ -62,6 +68,7 @@ image = (
     .run_commands(
         "pip install --upgrade pip",
         "pip install /app/external/inat_dataset_tools[client,sql]",
+        "pip install /app/external/ml_eval_tools",
         "pip install -e /app[app]",
         "mkdir -p /tmp/inat_app/photos",
     )

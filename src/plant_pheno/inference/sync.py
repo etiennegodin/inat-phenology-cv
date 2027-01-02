@@ -114,7 +114,7 @@ class InatDataSynchronizer:
         return str(Path(self.photo_target_dir) / f"{photo_id}.jpg")
 
     def _init_sql_api(self, con):
-        return DuckDbSQL(con, Path(self.sql_dir) / "inat")
+        return DuckDbSQL(con, Path(self.sql_dir) / "serving")
 
     def _fetch_stage_observations(self, obs_ids: list[int]):
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)

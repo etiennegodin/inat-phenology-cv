@@ -1,9 +1,6 @@
-CREATE OR REPLACE MACRO bayesian_rates(pos_counts, prior_rates, n, alpha) AS
-  list_transform(
-    pos_counts,
-    lambda p, i: (p + alpha * prior_rates[i]) / (n + alpha)
-  );
-
+-- Empirical Bayes hierarchical taxonomic backoff table for inat_pheno_107k.
+-- Requires bayesian_rates() from queries/common/macros/taxonomy_priors.sql
+-- (auto-loaded by SQLPipelineRunner via macros_dir).
 
 CREATE OR REPLACE TABLE baselines.species AS
 WITH hyper_params AS(
@@ -120,8 +117,8 @@ rates AS(
   CROSS JOIN hyper_params hp
 ),
 
---The fix: deduplicate rates into one tiny lookup CTE per rank using DISTINCT ON, then LEFT JOIN each rank on its own key:
---That gives you zero fan-out and clean fallback (taxon → genus → family → order → class) for unseen species.
+-- Deduplicate rates into one lookup CTE per rank using DISTINCT ON, then LEFT JOIN each rank on its own key
+-- for zero fan-out and clean fallback (taxon -> genus -> family -> order -> class) for unseen species.
 
 species_rates  AS (SELECT DISTINCT ON (taxonID)  taxonID,  taxon_rate  FROM rates),
 genus_rates  AS (SELECT DISTINCT ON (genusKey)  genusKey,  genus_rate  FROM rates),

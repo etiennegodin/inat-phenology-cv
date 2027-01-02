@@ -488,7 +488,7 @@ def test_photo_queue_sync_keeps_relation_but_deduplicates_ingest_ids(
     database = tmp_path / "photos.duckdb"
     sql_path = (
         Path(__file__).resolve().parents[1]
-        / "queries/gbif/ingest/03_sync_photo_queue.sql"
+        / "queries/common/inat_ingest/sync_photo_queue.sql"
     )
     with duckdb.connect(str(database)) as con:
         con.execute("CREATE SCHEMA sources")
@@ -524,7 +524,8 @@ def test_photo_queue_sync_keeps_relation_but_deduplicates_ingest_ids(
 
 def test_split_sql_materializes_memberships_and_photo_links():
     sql_path = (
-        Path(__file__).resolve().parents[1] / "queries/gbif/splits/00_materialize.sql"
+        Path(__file__).resolve().parents[1]
+        / "queries/datasets/inat_pheno_107k/splits/00_materialize.sql"
     )
     with duckdb.connect() as con:
         con.execute("CREATE SCHEMA staging")
@@ -653,9 +654,18 @@ def test_split_sql_materializes_memberships_and_photo_links():
     ]
 
 
-def test_gbif_macros_load_after_candidates_before_challenge_tables():
-    macro_path = Path(__file__).resolve().parents[1] / "queries/gbif/macros/main.sql"
+def test_common_and_dataset_macros_load_cleanly():
+    repo_root = Path(__file__).resolve().parents[1]
+    observer_macro_path = repo_root / "queries/common/macros/observer_stats.sql"
+    prior_macro_path = repo_root / "queries/common/macros/taxonomy_priors.sql"
+    geo_macro_path = (
+        repo_root / "queries/datasets/inat_pheno_107k/macros/geo_splits.sql"
+    )
     with duckdb.connect() as con:
+        # Common macros load upfront before any staging tables exist.
+        con.execute(observer_macro_path.read_text())
+        con.execute(prior_macro_path.read_text())
+
         con.execute("CREATE SCHEMA staging")
         con.execute(
             """
@@ -672,10 +682,14 @@ def test_gbif_macros_load_after_candidates_before_challenge_tables():
             "INSERT INTO staging.candidates VALUES (1, [1, 0, 0], 'train', 'obs-1', 1)"
         )
 
-        con.execute(macro_path.read_text())
+        con.execute(geo_macro_path.read_text())
         result = con.execute(
             "SELECT recordedBy, obs_count FROM top1p_obv('staging.candidates')"
         ).fetchall()
+        geo_rows = con.execute("SELECT gbifID, split FROM geo_test_set(1)").fetchall()
+        shrunk = con.execute(
+            "SELECT bayesian_rates([5, 0], [0.5, 0.2], 5, 5)"
+        ).fetchone()[0]
         challenge_table_exists = con.execute(
             """
             SELECT count(*)
@@ -685,6 +699,8 @@ def test_gbif_macros_load_after_candidates_before_challenge_tables():
         ).fetchone()[0]
 
     assert result == [("obs-1", 1)]
+    assert geo_rows == [(1, "test_geo_1")]
+    assert shrunk == [0.75, 0.1]
     assert challenge_table_exists == 0
 
 
@@ -739,7 +755,7 @@ sources:
     kind: duckdb
     table: dataset.photo_observations
 features:
-  dir: {Path(__file__).resolve().parents[1] / "queries/gbif/smoke"}
+  dir: {Path(__file__).resolve().parents[1] / "queries/datasets/inat_pheno_107k/smoke"}
   steps:
     - 00_schema
     - 00_materialize
@@ -779,3 +795,46 @@ exports:
 
     assert split_counts == [("test", 30), ("train", 240), ("val", 30)]
     assert train_rows == 240
+
+
+def test_pipeline_and_ingest_yaml_configs_resolve_all_sql_paths():
+    import yaml
+
+    repo_root = Path(__file__).resolve().parents[1]
+    sql_configs = [
+        "configs/gbif_dataset_prepare.yaml",
+        "configs/gbif_dataset_v1.yaml",
+        "configs/gbif_smoke_300.yaml",
+        "configs/gbif_photo_queue_v1.yaml",
+        "configs/gbif_photo_queue_v1_tests.yaml",
+        "configs/gbif_photo_queue_smoke_300.yaml",
+    ]
+    for rel_cfg in sql_configs:
+        cfg = load_pipeline_config(repo_root / rel_cfg)
+        if cfg.macros_dir is not None:
+            assert cfg.macros_dir.is_dir(), f"Missing macros_dir: {cfg.macros_dir}"
+            assert list(cfg.macros_dir.glob("*.sql"))
+        for stage in (cfg.schema, cfg.raw, cfg.stage, cfg.features):
+            if stage is None:
+                continue
+            assert stage.dir.is_dir(), f"Missing stage dir: {stage.dir}"
+            for step in stage.steps or []:
+                script = (
+                    step.script[:-4] if step.script.endswith(".sql") else step.script
+                )
+                sql_file = stage.dir / f"{script}.sql"
+                assert sql_file.is_file(), f"Missing SQL step: {sql_file}"
+
+    ingest_configs = [
+        "configs/ingest_photos_train_config.yaml",
+        "configs/ingest_photos_tests_config.yaml",
+        "configs/ingest_photos_smoke_300.yaml",
+    ]
+    for rel_cfg in ingest_configs:
+        data = yaml.safe_load((repo_root / rel_cfg).read_text())
+        query_dir = repo_root / data["paths"]["query_dir"]
+        assert (query_dir / "api" / "create_api_raw_table.sql").is_file()
+
+    serving_dir = repo_root / "queries/serving"
+    assert (serving_dir / "init.sql").is_file()
+    assert (serving_dir / "stage_obs_requests.sql").is_file()
