@@ -24,9 +24,13 @@ This repository brings together **two standalone contributions** built as one re
 
 **Quick links:** [Live Web Demo](https://huggingface.co/spaces/etiennegodin/inat-plant-phenology) · [Full Benchmark Report](docs/results.md) · [Dataset Design](docs/dataset.md) · [System Architecture](docs/architecture.md) · [Lessons Learned](docs/lessons-learned.md)
 
-<!-- TODO (Issue #7): add observation-bag attention example above plot, e.g. docs/figs/attention_example.png -->
+![Multi-Photo Bag & Class-Specific MIL Attention Examples](docs/figs/mil_bag_attention_example.png)
+
+_Held-out `CC0` examples from BioCLIP 2 v2 (`1-block + CLAM-MB`): sparse close-up selection on an unseen genus (`test_species`, Panel A) and class-specific routing for co-occurring phenophases (`test_geo_1`, Panel B), with Platt-calibrated probabilities vs. `val`-locked thresholds ($\tau$)._
 
 ![In-Distribution & OOD Generalization with Paired Bootstrap Deltas](docs/figs/ood_generalization_and_delta.png)
+
+_Macro PR-AUC Normalized Excess across in-distribution (`test`), four geographic OOD rings (`Geo 1–4`), and 26 held-out genera (`Unseen Species`) vs. no-pixel baselines (Panel A), with paired observer-cluster bootstrap $\Delta$ (`BioCLIP 2 − DINOv3`, $B = 1{,}000$, Panel B)._
 
 ---
 

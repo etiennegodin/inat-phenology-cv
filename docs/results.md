@@ -199,5 +199,6 @@ All summary CSVs in [`results/`](../results/) and figures in [`docs/figs/`](figs
 - [`backbone_comparisons.ipynb`](../notebooks/metrics/backbone_comparisons.ipynb): `val` backbone × aggregator & unfreezing sweep plots.
 - [`within_species_pr_auc.ipynb`](../notebooks/metrics/within_species_pr_auc.ipynb) & [`per_class_breakdown.ipynb`](../notebooks/metrics/per_class_breakdown.ipynb): within-species evaluation table (`within_species_evaluation`) and per-class heatmap.
 - [`recordedBy_bootstrap.ipynb`](../notebooks/metrics/recordedBy_bootstrap.ipynb): paired observer-cluster bootstrap CIs (`boot.results`, `results/bootstrap_macro_ci.csv`).
+- [`fig0_mil_attention_example.ipynb`](../notebooks/metrics/fig0_mil_attention_example.ipynb): Multi-photo bag & `CLAM-MB` attention examples (`docs/figs/mil_bag_attention_example.png`).
 - [`fig1_ood_results.ipynb`](../notebooks/metrics/fig1_ood_results.ipynb): Figure 1 (`docs/figs/ood_generalization_and_delta.png`).
 - [`scripts/fit_calibration.py`](../scripts/fit_calibration.py) & [`notebooks/calibration/calibration.ipynb`](../notebooks/calibration/calibration.ipynb): `val`-only Platt calibration fitting, plateau-centered threshold locking, held-out OOD calibration audit, and versioned [`artifacts/calibration/`](../artifacts/calibration/) JSON exports.
